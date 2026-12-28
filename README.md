@@ -77,16 +77,16 @@ Guarda citas, clientes y avisos en un archivo de SQLite (`src/agenda.ts`), con e
 
 La usan el flujo de n8n y las páginas propias, por una API que solo escucha en `127.0.0.1` y pide una clave en `Authorization: Bearer …`. Hay dos claves: la del flujo, que solo llega a una cita con su código, y la del dueño, que además lee el historial y los avisos. Son nuevas en cada arranque y el navegador no las recibe nunca. n8n tiene la dirección y la suya en `$env.AGENDA_URL` y `$env.AGENDA_CLAVE`.
 
-| Petición               | Clave | Datos                                              | Devuelve                                      |
-| ---------------------- | ----- | -------------------------------------------------- | --------------------------------------------- |
-| `GET /horas`           | flujo | `servicio`, `fecha`                                | `horas` libres; si no hay, `motivo` y `mensaje` |
-| `POST /citas`          | flujo | `servicio`, `fecha`, `hora`, `nombre`, `telefono`  | `codigo` y `cita`                             |
-| `POST /citas/ver`      | flujo | `codigo`, `conversacion`                           | `cita`                                        |
-| `POST /citas/mover`    | flujo | `codigo`, `conversacion`, `fecha`, `hora`          | `cita`                                        |
-| `POST /citas/cancelar` | flujo | `codigo`, `conversacion`                           | `cita`                                        |
-| `POST /avisos`         | flujo | `contacto`, `texto` y, si se sabe, `nombre`        | `guardado`                                    |
-| `GET /avisos`          | dueño |                                                    | `avisos`                                      |
-| `GET /historial`       | dueño | `cita`, para ver solo una                          | `cambios`, del más nuevo al más antiguo       |
+| Petición               | Clave | Datos                                             | Devuelve                                        |
+| ---------------------- | ----- | ------------------------------------------------- | ----------------------------------------------- |
+| `GET /horas`           | flujo | `servicio`, `fecha`                               | `horas` libres; si no hay, `motivo` y `mensaje` |
+| `POST /citas`          | flujo | `servicio`, `fecha`, `hora`, `nombre`, `telefono` | `codigo` y `cita`                               |
+| `POST /citas/ver`      | flujo | `codigo`, `conversacion`                          | `cita`                                          |
+| `POST /citas/mover`    | flujo | `codigo`, `conversacion`, `fecha`, `hora`         | `cita`                                          |
+| `POST /citas/cancelar` | flujo | `codigo`, `conversacion`                          | `cita`                                          |
+| `POST /avisos`         | flujo | `contacto`, `texto` y, si se sabe, `nombre`       | `guardado`                                      |
+| `GET /avisos`          | dueño |                                                   | `avisos`                                        |
+| `GET /historial`       | dueño | `cita`, para ver solo una                         | `cambios`, del más nuevo al más antiguo         |
 
 - `servicio` es el `id` de la ficha. Las fechas van como `2027-01-07` y las horas como `09:30`, siempre en la hora del negocio, también al cambiar la hora.
 - Las citas empiezan cada 15 minutos desde que se abre.
