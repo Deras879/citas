@@ -1,0 +1,76 @@
+import { DatabaseSync } from 'node:sqlite';
+import { ErrorDeUso } from './ficha.ts';
+
+const VERSION_ESQUEMA = 1;
+const ESQUEMA = `
+  CREATE TABLE clientes (
+    id INTEGER PRIMARY KEY,
+    nombre TEXT NOT NULL,
+    telefono TEXT NOT NULL,
+    UNIQUE (telefono, nombre)
+  ) STRICT;
+  CREATE TABLE citas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- El código no se guarda, solo su huella: quien lea este archivo no puede usar las citas.
+    huella TEXT NOT NULL UNIQUE,
+    cliente_id INTEGER NOT NULL REFERENCES clientes (id),
+    servicio_id TEXT NOT NULL,
+    servicio TEXT NOT NULL,
+    -- Instantes en milisegundos desde 1970.
+    inicio INTEGER NOT NULL,
+    fin INTEGER NOT NULL CHECK (fin > inicio),
+    estado TEXT NOT NULL DEFAULT 'activa' CHECK (estado IN ('activa', 'cancelada'))
+  ) STRICT;
+  CREATE INDEX citas_activas ON citas (inicio) WHERE estado = 'activa';
+  CREATE TABLE cambios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cita_id INTEGER NOT NULL REFERENCES citas (id),
+    tipo TEXT NOT NULL CHECK (tipo IN ('reservada', 'movida', 'cancelada')),
+    cuando INTEGER NOT NULL,
+    antes INTEGER,
+    despues INTEGER
+  ) STRICT;
+  CREATE INDEX cambios_por_cita ON cambios (cita_id);
+  CREATE TABLE avisos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cuando INTEGER NOT NULL,
+    nombre TEXT,
+    contacto TEXT NOT NULL,
+    texto TEXT NOT NULL
+  ) STRICT;
+`;
+
+/** Abre el archivo de la agenda y crea las tablas si es nuevo. */
+export function abrirBase(archivo: string): DatabaseSync {
+  let base: DatabaseSync | undefined;
+  try {
+    // Si otro proceso está escribiendo, se espera a que acabe.
+    base = new DatabaseSync(archivo, { timeout: 5000 });
+    base.exec('BEGIN IMMEDIATE');
+    const { user_version: version } = base.prepare('PRAGMA user_version').get() as {
+      user_version: number;
+    };
+    if (version > VERSION_ESQUEMA) {
+      throw new Error('lo creó una versión más nueva de este programa');
+    }
+    if (version === 0) base.exec(`${ESQUEMA} PRAGMA user_version = ${VERSION_ESQUEMA};`);
+    base.exec('COMMIT');
+    return base;
+  } catch (error) {
+    base?.close();
+    throw new ErrorDeUso(`No se puede abrir la agenda ${archivo}: ${(error as Error).message}`);
+  }
+}
+
+/** Todo o nada, y de uno en uno aunque otro proceso tenga abierto el mismo archivo. */
+export function deUnaVez<T>(base: DatabaseSync, hacer: () => T): T {
+  base.exec('BEGIN IMMEDIATE');
+  try {
+    const resultado = hacer();
+    base.exec('COMMIT');
+    return resultado;
+  } catch (error) {
+    if (base.isTransaction) base.exec('ROLLBACK');
+    throw error;
+  }
+}
