@@ -6,6 +6,8 @@ import { type Motivo, Rechazo } from './rechazo.ts';
 
 /** Las citas empiezan cada tantos minutos desde que se abre. */
 const PASO_MINUTOS = 15;
+/** Más allá no se dan citas: una fecha así suele ser un error, y la ficha no sabe qué se cerrará. */
+const ANTELACION_DIAS = 365;
 
 export type Cita = Momento & {
   servicio: { id: string; nombre: string };
@@ -81,6 +83,13 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
   function pegaDelDia(fecha: string): Rechazo | null {
     if (fecha < enNegocio(ahora()).fecha) {
       return new Rechazo('hora_pasada', 'Ese día ya ha pasado.');
+    }
+    const ultimo = enNegocio(ahora() + ANTELACION_DIAS * 24 * 60 * 60_000).fecha;
+    if (fecha > ultimo) {
+      return new Rechazo(
+        'demasiado_lejos',
+        `Solo se dan citas con ${ANTELACION_DIAS} días de antelación como mucho.`,
+      );
     }
     const cierre = ficha.diasCerrados.find((dia) => dia.fecha === fecha);
     if (cierre) return new Rechazo('dia_cerrado', `Ese día está cerrado (${cierre.motivo}).`);
@@ -257,10 +266,13 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
         const minutos =
           ficha.servicios.find((uno) => uno.id === cita.servicio_id)?.duracionMinutos ??
           (cita.fin - cita.inicio) / 60_000;
-        const { instante: inicio, existe } = instanteDe(destino);
-        if (existe && inicio === cita.inicio) return presentar(cita.id);
+        const actual = enNegocio(cita.inicio);
+        if (destino.fecha === actual.fecha && destino.hora === actual.hora) {
+          return presentar(cita.id);
+        }
         const pega = pegaDeLaHora(destino, minutos, cita.id);
         if (pega) throw pega;
+        const inicio = instanteDe(destino).instante;
         base
           .prepare('UPDATE citas SET inicio = ?, fin = ? WHERE id = ?')
           .run(inicio, inicio + minutos * 60_000, cita.id);

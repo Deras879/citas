@@ -106,8 +106,8 @@ test('varios procesos con el mismo archivo tampoco reservan dos veces', async ()
   const carpeta = await mkdtemp(join(tmpdir(), 'citas-a-la-vez-'));
   try {
     const archivo = join(carpeta, 'agenda.sqlite');
-    // Un martes de dentro de un año largo, para que nunca haya pasado.
-    const dia = new Date(Date.now() + 400 * 86_400_000);
+    // Un martes de dentro de un mes, para que nunca haya pasado.
+    const dia = new Date(Date.now() + 30 * 86_400_000);
     dia.setUTCDate(dia.getUTCDate() + ((2 - dia.getUTCDay() + 7) % 7));
     while (ficha.diasCerrados.some((d) => d.fecha === dia.toISOString().slice(0, 10))) {
       dia.setUTCDate(dia.getUTCDate() + 7);
@@ -166,6 +166,14 @@ test('un dato que falta o está mal se rechaza y dice cuál es', async () => {
     assert.match(datos.error, esperado);
   }
   assert.match((await llamar('/citas/ver', { codigo: 'A' })).datos.error, /conversacion: falta/);
+});
+
+test('una fecha disparatada no hace fallar la API', async () => {
+  const fecha = '9999-12-31';
+  const horas = await llamar(`/horas?servicio=pinchazo&fecha=${fecha}`);
+  assert.deepEqual([horas.estado, horas.datos.motivo], [200, 'demasiado_lejos']);
+  const reserva = await llamar('/citas', { ...pedido, fecha });
+  assert.deepEqual([reserva.estado, reserva.datos.motivo], [409, 'demasiado_lejos']);
 });
 
 test('los avisos los deja el flujo y los lee el dueño', async () => {

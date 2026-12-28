@@ -1,6 +1,7 @@
 export type Motivo =
   | 'servicio_desconocido'
   | 'hora_pasada'
+  | 'demasiado_lejos'
   | 'dia_cerrado'
   | 'fuera_de_horario'
   | 'hora_inexistente'

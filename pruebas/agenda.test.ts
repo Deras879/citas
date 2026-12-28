@@ -117,6 +117,36 @@ test('cada hora imposible se rechaza con su motivo', () => {
   assert.equal(agenda.historial().length, 2, 'lo rechazado no deja rastro');
 });
 
+test('una fecha disparatada se rechaza con su motivo en todas las operaciones', () => {
+  const agenda = nueva();
+  const { codigo } = reservar(agenda, '10:00');
+  for (const [fecha, esperado] of [
+    ['9999-12-31', 'demasiado_lejos'],
+    ['2099-02-03', 'demasiado_lejos'],
+    ['2028-02-02', 'demasiado_lejos'],
+    ['0000-01-01', 'hora_pasada'],
+    ['0001-01-01', 'hora_pasada'],
+  ] as const) {
+    assert.equal(agenda.horasLibres('pinchazo', fecha).motivo, esperado, fecha);
+    assert.equal(
+      motivo(() => reservar(agenda, '10:00', fecha)),
+      esperado,
+      fecha,
+    );
+    assert.equal(
+      motivo(() => agenda.mover(llave(codigo), { fecha, hora: '10:00' })),
+      esperado,
+      fecha,
+    );
+  }
+  assert.equal(agenda.ver(llave(codigo)).fecha, MARTES);
+  assert.equal(
+    motivo(() => reservar(agenda, '10:00', '2028-02-01')),
+    'aceptado',
+    'el último día sí',
+  );
+});
+
 test('dos tramos pegados cuentan como uno', () => {
   const seguida = structuredClone(ficha);
   seguida.horario.martes = [

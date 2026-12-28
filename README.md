@@ -89,8 +89,8 @@ La usan el flujo de n8n y las páginas propias, por una API que solo escucha en 
 | `GET /historial`       | dueño | `cita`, para ver solo una                         | `cambios`, del más nuevo al más antiguo         |
 
 - `servicio` es el `id` de la ficha. Las fechas van como `2027-01-07` y las horas como `09:30`, siempre en la hora del negocio, también al cambiar la hora.
-- Las citas empiezan cada 15 minutos desde que se abre.
-- Un «no» trae `motivo`, para el programa, y `error`, un texto que se puede enseñar al cliente: `hora_ocupada`, `hora_pasada`, `fuera_de_horario`, `dia_cerrado`, `no_cabe`, `hora_no_ofrecida`, `hora_inexistente`…
+- Las citas empiezan cada 15 minutos desde que se abre, y se dan con 365 días de antelación como mucho.
+- Un «no» trae `motivo`, para el programa, y `error`, un texto que se puede enseñar al cliente: `hora_ocupada`, `hora_pasada`, `demasiado_lejos`, `fuera_de_horario`, `dia_cerrado`, `no_cabe`, `hora_no_ofrecida`, `hora_inexistente`…
 - El código solo se da al reservar. En el archivo se guarda su huella, así que no se puede recuperar.
 - `conversacion` identifica a quien prueba el código. Con 5 códigos equivocados en una conversación hay que esperar 15 minutos. Con 30 en un minuto entre todas, espera todo el mundo hasta que pase ese minuto, también quien trae el código bueno; reservar sigue funcionando.
 
