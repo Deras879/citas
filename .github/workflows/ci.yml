@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, mvp]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+      - name: Recuperar n8n de la caché
+        id: n8n
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/n8n-2.50.20
+          key: n8n-2.50.20-${{ runner.os }}-${{ runner.arch }}-node24
+      - name: Instalar n8n
+        if: steps.n8n.outputs.cache-hit != 'true'
+        run: npm run n8n:instalar
+      # Se guarda antes de probar para no repetir la instalación si una prueba falla.
+      - name: Guardar n8n en la caché
+        if: steps.n8n.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/n8n-2.50.20
+          key: ${{ steps.n8n.outputs.cache-primary-key }}
+
+      - run: npm run test
