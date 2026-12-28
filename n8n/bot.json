@@ -133,7 +133,7 @@
       "position": [1320, -200],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ {\n  respuesta: $json.temas.map(t => t.texto).join('\\n\\n'),\n  peticiones: $('Leer las peticiones').item.json.peticiones\n} }}",
+        "responseBody": "={{ {\n  respuesta: [\n    ...$json.temas.map(t => t.texto),\n    ...new Set($json.temas.map(t => t.nota).filter(Boolean))\n  ].join('\\n\\n'),\n  peticiones: $('Leer las peticiones').item.json.peticiones\n} }}",
         "options": {}
       }
     },

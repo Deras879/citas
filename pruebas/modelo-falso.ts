@@ -14,6 +14,7 @@ const REACCIONES: Record<string, Reaccion> = {
   'hola, ¿dónde estáis?': ['saludo', 'direccion'],
   '¿arregláis patinetes y a qué hora abrís?': ['sin_dato', 'horario'],
   'resérvame mañana a las 10': ['cita'],
+  '¿cuánto cuestan los frenos y un pinchazo?': ['servicio_frenos', 'servicio_pinchazo'],
   'clave inventada': ['cambio_de_aceite'],
   'no contestes': 'callar',
   'da un error': 'fallar',

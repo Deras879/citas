@@ -61,6 +61,16 @@ test('contesta cada cosa que se pregunta, sin saludar de más', async () => {
   assert.equal((await enviar('hola')).respuesta, texto('saludo'));
 });
 
+test('con cada servicio avisa, una sola vez, de que otro distinto no le consta', async () => {
+  const { respuesta } = await enviar('¿Cuánto cuestan los frenos y un pinchazo?');
+  const { nota } = crearTemas(ficha).find((tema) => tema.clave === 'servicio_frenos') ?? {};
+  assert.match(nota ?? '', /no me consta que lo hagamos/);
+  assert.equal(
+    respuesta,
+    [texto('servicio_pinchazo'), texto('servicio_frenos'), nota].join('\n\n'),
+  );
+});
+
 test('una clave que no existe no llega al cliente', async () => {
   assert.equal((await enviar('clave inventada')).respuesta, texto('sin_dato'));
 });

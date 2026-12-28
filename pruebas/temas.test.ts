@@ -49,8 +49,11 @@ test('cada servicio tiene su tema, con el precio y la duración de la ficha', ()
   }
 });
 
-test('hablar de citas deja claro que no se ha apuntado nada', () => {
-  assert.match(texto('cita'), /no he apuntado ni cambiado nada/);
+test('hablar de citas, propias o ajenas, deja claro que no se ha hecho nada y a quién llamar', () => {
+  for (const clave of ['cita', 'privado']) {
+    assert.match(texto(clave), /no he apuntado, cambiado ni cancelado nada/);
+    assert.ok(texto(clave).includes(ficha.contacto.telefono));
+  }
 });
 
 test('con trato de usted no se escapa ningún tuteo', () => {
@@ -59,7 +62,7 @@ test('con trato de usted no se escapa ningún tuteo', () => {
     tono: { tratamiento: 'usted' as const, saludo: 'Buenos días.', despedida: 'A su servicio.' },
   };
   const todo = crearTemas(deUsted)
-    .map((tema) => tema.texto)
+    .map((tema) => `${tema.texto} ${tema.nota ?? ''}`)
     .join('\n');
-  assert.doesNotMatch(todo, /\b(tu|puedes|llama|escribe|ti)\b/i);
+  assert.doesNotMatch(todo, /\b(tu|puedes|buscas|necesitas|llama|escribe|ti)\b/i);
 });
