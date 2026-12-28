@@ -18,8 +18,9 @@ export type Tema = {
 };
 
 /**
- * Cierra todas las respuestas, elija lo que elija el modelo: si no entiende que le piden una cita
- * y contesta solo a otra cosa, nadie se va creyendo que la tiene.
+ * Abre todas las respuestas, elija lo que elija el modelo: si no entiende que le piden una cita
+ * y contesta solo a otra cosa, nadie se va creyendo que la tiene. Va lo primero porque de una
+ * respuesta que no cabe en la pantalla el chat enseña el principio.
  */
 export const AVISO_CITAS =
   'Por este chat no puedo gestionar citas: no he apuntado, cambiado ni cancelado nada.';

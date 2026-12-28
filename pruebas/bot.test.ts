@@ -15,8 +15,8 @@ import { abrirModeloFalso, type ModeloFalso } from './modelo-falso.ts';
 const ficha = leerFicha(FICHA);
 const tema = (clave: string) => crearTemas(ficha).find((uno) => uno.clave === clave);
 const texto = (clave: string) => tema(clave)?.texto;
-/** Lo que se contesta: los textos y, siempre al final, que no se ha tocado ninguna cita. */
-const respuestaCon = (...textos: (string | undefined)[]) => [...textos, AVISO_CITAS].join('\n\n');
+/** Lo que se contesta: siempre lo primero, que no se ha tocado ninguna cita. */
+const respuestaCon = (...textos: (string | undefined)[]) => [AVISO_CITAS, ...textos].join('\n\n');
 const conNota = (clave: string) => respuestaCon(texto(clave), tema(clave)?.nota);
 let falso: ModeloFalso;
 let bot: Bot;
@@ -96,8 +96,8 @@ test('si el modelo no ve que le piden una cita, la respuesta avisa igual de que 
     ['Apúntame el jueves, ¿a qué hora abrís?', 'horario'],
   ] as const) {
     const { respuesta } = await enviar(mensaje, `sin verla: ${mensaje}`);
-    assert.ok(respuesta?.startsWith(texto(clave) ?? '-'), mensaje);
-    assert.ok(respuesta?.endsWith(AVISO_CITAS), mensaje);
+    assert.ok(respuesta?.includes(texto(clave) ?? '-'), mensaje);
+    assert.ok(respuesta?.startsWith(AVISO_CITAS), mensaje);
   }
 });
 

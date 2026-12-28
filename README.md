@@ -6,7 +6,7 @@ Es un proyecto de demostración: el taller, sus precios y sus clientes son inven
 
 De momento el bot contesta quién es el negocio, su horario, su dirección y sus precios. La agenda ya guarda citas y aplica sus reglas, pero el bot aún no la usa. El producto y cómo se reparte están en [docs/plan.md](docs/plan.md).
 
-![El chat en un ordenador, con el precio de una puesta a punto](docs/capturas/issue-2/escritorio.png)
+![El chat en un ordenador, con el horario del taller](docs/capturas/issue-2/escritorio.png)
 
 ## Arrancarlo
 
@@ -58,7 +58,7 @@ El dibujo de la rueda está aparte, en `web/rueda.svg`.
 navegador -> servidor (src/servidor.ts) -> n8n (n8n/bot.json) -> modelo (Ollama)
 ```
 
-El servidor pasa a n8n el mensaje y la lista de cosas que el bot sabe contestar, cada una con su texto ya escrito a partir de la ficha (`src/temas.ts`). El flujo pide al modelo que elija cuáles responden al mensaje y devuelve esos textos. El modelo nunca escribe al cliente, así que no puede inventarse un precio ni decir que hay una cita. Por si no entiende que le piden una, todas las respuestas acaban avisando de que no se ha apuntado, cambiado ni cancelado nada.
+El servidor pasa a n8n el mensaje y la lista de cosas que el bot sabe contestar, cada una con su texto ya escrito a partir de la ficha (`src/temas.ts`). El flujo pide al modelo que elija cuáles responden al mensaje y devuelve esos textos. El modelo nunca escribe al cliente, así que no puede inventarse un precio ni decir que hay una cita. Por si no entiende que le piden una, todas las respuestas empiezan avisando de que no se ha apuntado, cambiado ni cancelado nada.
 
 El chat se puede usar sin la página:
 
