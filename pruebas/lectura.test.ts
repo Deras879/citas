@@ -161,3 +161,55 @@ test('con la cita ya puesta, otro día se busca cerca de ella', () => {
   assert.deepEqual(lee('este martes'), ['2027-02-02']);
   assert.deepEqual(leer('el lunes', { hoy, elegidas: ['2027-02-04', ''] }).fechas, ['2027-02-08']);
 });
+
+test('lo que se rechaza no se confunde con lo que se pide', () => {
+  const casos: [string, string[], number[]][] = [
+    ['el martes no puedo', [], [1]],
+    ['el miércoles tampoco', [], [2]],
+    ['el miércoles tampoco puedo', [], [2]],
+    ['tampoco puedo el miércoles', [], [2]],
+    ['cualquier día menos el lunes', [], [0]],
+    ['cualquier día menos el lunes, el martes y el jueves', [], [0, 1, 3]],
+    ['los lunes y los martes no puedo', [], [0, 1]],
+    ['ni el lunes ni el martes', [], [0, 1]],
+    ['el lunes y el martes no puedo', [], [0, 1]],
+    ['el martes me viene mal', [], [1]],
+    ['no puedo el lunes, el martes sí', ['2027-02-02'], [0]],
+    ['el lunes sí y el martes no', ['2027-02-08'], [1]],
+    ['el lunes no me importa', ['2027-02-08'], []],
+    ['mañana no puedo', [], []],
+    ['no, el martes', ['2027-02-02'], []],
+  ];
+  for (const [mensaje, quiere, rechaza] of casos) {
+    const leido = leer(mensaje, { hoy });
+    assert.deepEqual(leido.fechas, quiere, mensaje);
+    assert.deepEqual(leido.rechazaDias.toSorted(), rechaza, mensaje);
+  }
+  assert.deepEqual(leer('mañana no puedo', { hoy }).rechaza, ['2027-02-02']);
+});
+
+test('un «no» a la hora no descarta el día, salvo que después venga otro día', () => {
+  for (const mensaje of [
+    'mañana a las 10 no puedo, a las 12 sí',
+    'no puedo mañana a las 10, a las 12 sí',
+    'mañana no puedo a las 10, a las 12 sí',
+  ]) {
+    const leido = leer(mensaje, { hoy });
+    assert.deepEqual([leido.fechas, leido.horas], [['2027-02-02'], ['12:00']], mensaje);
+    assert.deepEqual(leido.rechaza, ['10:00', '22:00'], mensaje);
+  }
+  assert.deepEqual(fechas('el martes a las 10 no puedo, el miércoles sí'), ['2027-02-03']);
+  const rato = leer('mañana por la tarde no puedo, por la mañana sí', { hoy });
+  assert.deepEqual(rato.fechas, ['2027-02-02']);
+  assert.deepEqual(rato.rango, { desde: '00:00', hasta: '14:00' });
+});
+
+test('una semana o un mes que se rechaza no es el que se pide', () => {
+  for (const mensaje of ['esta semana no puedo', 'no puedo ningún día de esta semana']) {
+    const leido = leer(mensaje, { hoy });
+    assert.equal(leido.periodo, undefined, mensaje);
+    assert.equal(leido.rechaza.length, 7, mensaje);
+  }
+  const otra = leer('esta semana no puedo, la semana que viene sí', { hoy });
+  assert.deepEqual(otra.periodo, { desde: '2027-02-08', hasta: '2027-02-14' });
+});

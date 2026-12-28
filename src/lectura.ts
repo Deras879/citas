@@ -16,6 +16,10 @@ export type Lectura = {
   horas: string[];
   /** Días y horas que nombra para decir que no le valen: «el lunes no puedo». */
   descarta: string[];
+  /** De lo descartado, lo que rechaza: no hay que volver a ofrecerlo. */
+  rechaza: string[];
+  /** Días de la semana que rechaza en general (0 es lunes): «cualquiera menos el lunes». */
+  rechazaDias: number[];
   rango?: Rango;
   /** «A primera hora», «la que sea». */
   elige?: 'primera' | 'ultima';
@@ -122,7 +126,13 @@ const TRAS_HORA =
   '(?=\\s*(?:$|[^\\s\\p{L}\\p{N}]|(?:y|o|u|a|de|del|el|en|para|por|manana|hoy|pasado|esta|este|mejor|si|pero|no|gracias|vale|estaria|me|va|puede|puedo|libre|soy|con|que)\\b|lunes|martes|miercoles|jueves|viernes|sabado))';
 
 const NO_PUEDE =
-  'no (?:puedo|podre|quiero|estoy|llego|salgo|(?:me |nos )?(?:va|viene))(?: bien)?(?: (?:ir|venir|llegar|pasar(?:me)?))?';
+  '(?:no|tampoco) (?:puedo|podre|podria|quiero|estoy|llego|salgo|(?:me |nos )?(?:va|viene))(?: bien)?(?: (?:ir|venir|llegar|pasar(?:me)?))?';
+/** Detrás de un día, una hora o un rato, dice que no vale. */
+const NO_VALE =
+  /^,? (?:ya |pues |es que )?(?:no (?:puedo|podre|podria|nos|va|viene|quiero|estoy|llego|salgo|tengo|creo)\b|no me (?!importa)|tampoco\b|(?:me |nos )?(?:es |va a ser )?imposible\b|(?:me |nos )(?:va|viene) (?:muy |bastante )?(?:mal|fatal)\b|trabajo\b|estoy (?:fuera|trabajando)\b|no(?=$|[,.;]))/;
+/** Delante, lo mismo. */
+const SALVO = `(?:${NO_PUEDE}|en vez del?|en lugar del?|menos|excepto|salvo|tampoco|ni|que no sean?|evit\\p{L}+|quit\\p{L}+)`;
+
 /** «Cámbiame del jueves al viernes» deja el segundo; sin el verbo podría ser un intervalo. */
 const PASA_DE_UNO_A_OTRO = /\b(?:cambi|muev|mover|pas[ae]|pon)\p{L}*\b/u;
 
@@ -135,7 +145,13 @@ type Contexto = {
   /** El día y la hora que la cita ya tiene: «de las 10 a las 12» la cambia si era a las 10. */
   elegidas?: string[];
 };
-type Mencion = { valor: string[]; inicio: number; fin: number };
+type Mencion = {
+  valor: string[];
+  inicio: number;
+  fin: number;
+  /** Si solo dijo el nombre del día, cuál es: rechazarlo vale para todas las semanas. */
+  dia?: number;
+};
 
 export function leer(
   mensaje: string,
@@ -145,7 +161,15 @@ export function leer(
   let resto = original;
   const fechas: Mencion[] = [];
   const horas: Mencion[] = [];
-  const lectura: Lectura = { fechas: [], horas: [], descarta: [], telefonoMal: false, resto: '' };
+  const lectura: Lectura = {
+    fechas: [],
+    horas: [],
+    descarta: [],
+    rechaza: [],
+    rechazaDias: [],
+    telefonoMal: false,
+    resto: '',
+  };
 
   /** Recorre lo que encaja y lo tacha, para que nadie más lo lea, salvo que se devuelva false. */
   const cada = (patron: string, hacer: (m: RegExpMatchArray, antes: string) => unknown) => {
@@ -160,7 +184,10 @@ export function leer(
     const inicio = m.index ?? 0;
     donde.push({ valor, inicio, fin: inicio + m[0].length });
   };
-  const esElDia = (m: RegExpMatchArray, fecha: string) => apuntar(fechas, m, [fecha]);
+  const esElDia = (m: RegExpMatchArray, fecha: string, dia?: number) => {
+    const inicio = m.index ?? 0;
+    fechas.push({ valor: [fecha], inicio, fin: inicio + m[0].length, dia });
+  };
   const rara = (texto: string) => {
     lectura.fechaRara ??= texto;
   };
@@ -169,11 +196,10 @@ export function leer(
   const fijada = elegidas.find((una) => una.includes('-'));
   const negadoAntes = (inicio: number, loQueNiega = NO_PUEDE) =>
     new RegExp(`\\b${loQueNiega}\\s*$`).test(original.slice(0, inicio));
-  const negadoDespues = (fin: number) =>
-    /^,? (?:ya )?(?:(?:no (?:puedo|podre|me|nos|va|viene|quiero|estoy|llego|salgo)|imposible)\b|no(?=$|[,.;]))/.test(
-      original.slice(fin),
-    );
+  const negadoDespues = (fin: number) => NO_VALE.test(original.slice(fin));
 
+  // «Ninguna de las dos» no son las dos en punto.
+  cada('\\bningun[oa]? de (?:las|los|ell[ao]s)(?: \\p{L}+)?', () => true);
   leerTelefono();
   leerOrdinales();
   leerFechasConNumero();
@@ -181,11 +207,23 @@ export function leer(
   leerFechasConNombre();
   leerPeriodos();
 
-  lectura.fechas = quedarse(original, fechas, elegidas);
-  lectura.horas = quedarse(original, horas, elegidas);
+  const dias = quedarse(original, fechas, elegidas);
+  const momentos = quedarse(original, horas, elegidas);
+  lectura.fechas = dias.quedan;
+  lectura.horas = momentos.quedan;
   const nombradas = [...fechas, ...horas].flatMap((mencion) => mencion.valor);
   const queridas = [...lectura.fechas, ...lectura.horas];
   lectura.descarta = nombradas.filter((una) => !queridas.includes(una));
+  const rechazadas = [...dias.negadas, ...momentos.negadas];
+  lectura.rechaza = [...lectura.rechaza, ...rechazadas.flatMap((mencion) => mencion.valor)].filter(
+    (una) => !queridas.includes(una),
+  );
+  // «El jueves por la tarde no puedo» no dice nada de los demás jueves.
+  lectura.rechazaDias.push(
+    ...dias.negadas.flatMap(({ dia, fin }) =>
+      dia === undefined || / (?:por|a|de) /.test(original.slice(fin, fin + 5)) ? [] : [dia],
+    ),
+  );
   lectura.resto = resto.replaceAll('·', ' ').replace(/\s+/g, ' ').trim();
   return lectura;
 
@@ -218,6 +256,20 @@ export function leer(
       if (diaSemana(fecha) === dia && fecha >= hoy) dias.push(fecha);
     }
     return dias;
+  }
+
+  /** El periodo del que habla, o los días que descarta: «esta semana no puedo». */
+  function hablaDe(m: RegExpMatchArray, { desde, hasta }: Periodo): void {
+    const inicio = m.index ?? 0;
+    const niega =
+      negadoDespues(inicio + m[0].length) ||
+      negadoAntes(inicio, `${SALVO}(?: ningun dia)?(?: (?:de|en|para))?`);
+    if (!niega) {
+      lectura.periodo ??= { desde: desde < hoy ? hoy : desde, hasta };
+      return;
+    }
+    for (let fecha = desde; fecha <= hasta; fecha = sumarDias(fecha, 1))
+      lectura.rechaza.push(fecha);
   }
 
   /** El mes entero. Si no se dice el año, el primero que no haya terminado. */
@@ -469,7 +521,9 @@ export function leer(
     );
     // «A las 10 u 11».
     cada(`(?<=· [ou] )(?=\\d)${HORA}${TRAS_HORA}`, conNombre);
-    if (espera === 'hora') cada(`(?<=^(?:[a-z]+ )?)${HORA}[.!]?$`, conNombre);
+    if (espera === 'hora') {
+      cada(`(?<=^(?:[a-z]+ )?)${HORA}(?=[.!]?$| (?:no|tampoco)\\b)`, conNombre);
+    }
   }
 
   function leerFechasConNombre(): void {
@@ -484,7 +538,8 @@ export function leer(
         negadoAntes(inicio, `${NO_PUEDE} (?:(?:el|este) )?${UN_DIA}`) ||
         negadoDespues(inicio + m[0].length);
       // «El jueves por la tarde no puedo» descarta el jueves: de los demás días no dice nada.
-      if (niega && conSuDia) return;
+      // Con otra hora detrás («por la mañana sí»), lo que no vale es el rato y no el día.
+      if (niega && conSuDia && !sigueConOtraHora(original.slice(inicio + m[0].length))) return;
       const rato = (niega ? CONTRARIAS : FRANJAS)[cual];
       const ya = lectura.rango;
       if (!rato || !ya) {
@@ -523,23 +578,18 @@ export function leer(
     const enSemana = (m: RegExpMatchArray) => esElDia(m, sumarDias(lunes, indiceDia(m[1] ?? '')));
     cada(`\\b${DIA} (?:de )?${SEMANA}\\b`, enSemana);
     cada(`\\b${SEMANA},? (?:(?:el|al) )?${DIA}\\b`, enSemana);
-    cada(`\\b${SEMANA}\\b`, () => {
-      lectura.periodo = { desde: lunes, hasta: sumarDias(lunes, 6) };
-    });
-    const periodo = ({ desde, hasta }: Periodo) => {
-      lectura.periodo ??= { desde: desde < hoy ? hoy : desde, hasta };
-    };
-    cada('\\b(?:mes que viene|proximo mes)\\b', () =>
-      periodo(mesDe((Number(hoy.slice(5, 7)) % 12) + 1)),
+    cada(`\\b${SEMANA}\\b`, (m) => hablaDe(m, { desde: lunes, hasta: sumarDias(lunes, 6) }));
+    cada('\\b(?:el )?(?:mes que viene|proximo mes)\\b', (m) =>
+      hablaDe(m, mesDe((Number(hoy.slice(5, 7)) % 12) + 1)),
     );
     cada(`\\b(principios|mediados|finales) de ${MES}\\b`, (m) => {
       const { desde, hasta } = mesDe(numeroMes(m[2] ?? ''));
-      if (m[1] === 'principios') periodo({ desde, hasta: sumarDias(desde, 9) });
+      if (m[1] === 'principios') hablaDe(m, { desde, hasta: sumarDias(desde, 9) });
       else if (m[1] === 'mediados')
-        periodo({ desde: sumarDias(desde, 10), hasta: sumarDias(desde, 19) });
-      else periodo({ desde: sumarDias(desde, 20), hasta });
+        hablaDe(m, { desde: sumarDias(desde, 10), hasta: sumarDias(desde, 19) });
+      else hablaDe(m, { desde: sumarDias(desde, 20), hasta });
     });
-    cada(`(?:(?<=\\b${DIA} )de|\\ben) ${MES}\\b`, (m) => periodo(mesDe(numeroMes(m[2] ?? ''))));
+    cada(`(?:(?<=\\b${DIA} )de|\\ben) ${MES}\\b`, (m) => hablaDe(m, mesDe(numeroMes(m[2] ?? ''))));
     // Si se hablaba de la semana que viene, «el martes» es el de esa semana.
     const desde = hablado?.desde ?? hoy;
     const origen = desde > hoy ? sumarDias(desde, -1) : hoy;
@@ -553,71 +603,152 @@ export function leer(
         return;
       }
       const ofrecida = ofrecidas.find((fecha) => diaSemana(fecha) === indiceDia(m[1] ?? ''));
-      if (ofrecida) return esElDia(m, ofrecida);
+      if (ofrecida) return esElDia(m, ofrecida, indiceDia(m[1] ?? ''));
       const deEsaSemana = fijada && sumarDias(fijada, indiceDia(m[1] ?? '') - diaSemana(fijada));
       const este = /\beste $/.test(original.slice(0, m.index));
-      if (deEsaSemana && deEsaSemana > hoy && !este) return esElDia(m, deEsaSemana);
       const faltan = (indiceDia(m[1] ?? '') - diaSemana(origen) + 7) % 7 || 7;
-      esElDia(m, sumarDias(origen, faltan));
+      const cerca = deEsaSemana && deEsaSemana > hoy && !este;
+      esElDia(m, cerca ? deEsaSemana : sumarDias(origen, faltan), indiceDia(m[1] ?? ''));
+    });
+    // «Los lunes no puedo»: la costumbre solo cuenta para descartarla.
+    cada(`\\blos ${DIA}s?\\b`, (m) => {
+      const inicio = m.index ?? 0;
+      const cadena = new RegExp(`^(?: (?:y|ni|o)|,)(?: los)? ${DIA}s?\\b`);
+      let detras = original.slice(inicio + m[0].length);
+      while (cadena.test(detras)) detras = detras.replace(cadena, '');
+      const delante = original
+        .slice(0, inicio)
+        .replace(new RegExp(`(?:los ${DIA}s?(?: (?:y|ni|o)|,) ?)+$`), '');
+      if (!NO_VALE.test(detras) && !new RegExp(`\\b${SALVO} (?:\\p{L}+ )?$`, 'u').test(delante))
+        return false;
+      lectura.rechazaDias.push(indiceDia(m[1] ?? ''));
+      return true;
     });
   }
 
   function leerPeriodos(): void {
     const domingo = sumarDias(hoy, 6 - diaSemana(hoy));
-    const periodo = (desde: string, hasta: string) => {
-      lectura.periodo ??= { desde: desde < hoy ? hoy : desde, hasta };
-    };
-    cada('\\besta semana\\b', () => periodo(hoy, domingo));
-    cada('\\b(?:fin de semana|finde)\\b', () => periodo(sumarDias(domingo, -1), domingo));
+    cada('\\besta semana\\b', (m) => hablaDe(m, { desde: hoy, hasta: domingo }));
+    cada('\\b(?:el )?(?:fin de semana|finde)\\b', (m) =>
+      hablaDe(m, { desde: sumarDias(domingo, -1), hasta: domingo }),
+    );
     cada(`(?:\\bpara|^(?:en|de|el mes de)) ${MES}\\b`, (m) => {
-      const { desde, hasta } = mesDe(numeroMes(m[1] ?? ''));
-      periodo(desde, hasta);
+      hablaDe(m, mesDe(numeroMes(m[1] ?? '')));
     });
     cada(
       '\\b(?:cuanto antes|lo antes posible|primer hueco|cualquier dia|cuando (?:podais|pueda|puedan|tengais|tengan|sea|haya))\\b',
-      () => periodo(hoy, sumarDias(hoy, 60)),
+      (m) => hablaDe(m, { desde: hoy, hasta: sumarDias(hoy, 60) }),
     );
     if (espera === 'hora' || espera === 'dia') {
-      cada('\\b(?:me da igual|cualquiera|la que sea|a cualquier hora|la primera)\\b', () => {
-        if (espera === 'dia') lectura.cualquierDia = true;
-        lectura.elige = 'primera';
-      });
+      cada(
+        '\\b(?:me da igual|cualquiera|(?:la|el|lo) que sea|a cualquier hora|la primera)\\b',
+        () => {
+          if (espera === 'dia') lectura.cualquierDia = true;
+          lectura.elige = 'primera';
+        },
+      );
     }
   }
 }
 
-/** Descarta lo que se nombra para decir que no: «el lunes no puedo», «en vez del martes». */
-function quedarse(texto: string, menciones: Mencion[], elegidas: string[]): string[] {
-  const queridas = menciones
-    .sort((a, b) => a.inicio - b.inicio)
-    .filter(({ inicio, fin }) => {
-      const negadoDespues =
-        /^(?: (?:por|a|de) [^,.;]{0,18})?,? (?:ya )?(?:no (?:puedo|podre|me|nos|va|viene|quiero|estoy)\b|no(?=$|[,.;])|imposible)/;
-      const negadoAntes =
-        /\b(?:en vez del?|en lugar del?|no (?:puedo|podre|quiero|me va(?: bien)?|me viene(?: bien)?)|menos|excepto)(?: (?:a|para|por))?(?: (?:el|la|las|los))?\s*$/;
-      // «El jueves no puedo antes de las 6» no descarta el jueves, sino esas horas.
-      const niegaOtraCosa =
-        /^,?[^,.;]*?\bno (?:[^\s,.;]+ ){1,4}?(?:antes de|despues de|hasta|a partir de|desde las|entre|(?:por|de) la (?:manana|tarde|noche)|de (?:las )?\d|a las?) /;
-      const detras = `${texto.slice(fin)} `;
-      const niega = negadoDespues.test(texto.slice(fin)) && !niegaOtraCosa.test(detras);
-      return !niega && !negadoAntes.test(texto.slice(0, inicio));
-    });
+/** «…no puedo, a las 12 sí»: detrás del «no» hay otra hora, así que el «no» era de la primera. */
+function sigueConOtraHora(detras: string): boolean {
+  return (
+    NO_VALE.test(detras) &&
+    /^[^.;]*?\b(?:no|tampoco|imposible|mal|fatal)\b.*?\b(?:a las? \S|por la (?:manana|tarde|noche)|al? mediodia|a partir de|despues de las|antes de las)/.test(
+      detras,
+    )
+  );
+}
+
+/** Separa lo que se quiere de lo que se nombra para decir que no: «el lunes no puedo». */
+function quedarse(
+  texto: string,
+  menciones: Mencion[],
+  elegidas: string[],
+): { quedan: string[]; negadas: Mencion[] } {
+  const enOrden = [...menciones].sort((a, b) => a.inicio - b.inicio);
+  const HORA =
+    '(?:a|sobre) las? \\S+(?: (?:y|menos) (?:media|cuarto))?(?: de la (?:manana|tarde|noche))?';
+  const UN_DIA = `(?:(?:el|este) )?(?:${DIA}|hoy|manana|\\d{1,2})`;
+  const delante = new RegExp(`\\b${SALVO}(?: (?:a|para|por|de))?(?: (?:el|la|las|los))?\\s*$`, 'u');
+  const delanteConDia = new RegExp(`\\b${NO_PUEDE} ${UN_DIA} (?:a|sobre) las? $`);
+  const esDia = (mencion: Mencion) => mencion.valor.some((una) => una.includes('-'));
+
+  const niega = (mencion: Mencion, i: number): boolean => {
+    const { inicio, fin } = mencion;
+    const antes = texto.slice(0, inicio);
+    const detras = texto.slice(fin);
+    if (/^,? (?:si|sin problema|perfecto|bien)\b(?! no\b)/.test(detras)) return false;
+    // «Mañana a las 10 no puedo» habla de la hora, salvo que después proponga otro día.
+    const conHora = detras.match(new RegExp(`^,? ${HORA}(?=,? |$)`))?.[0];
+    if (esDia(mencion) && conHora) {
+      const niegaLaHora = NO_VALE.test(detras.slice(conHora.length)) || delante.test(antes);
+      return niegaLaHora && enOrden.slice(i + 1).some((otra) => esDia(otra));
+    }
+    if (delante.test(antes) || (!esDia(mencion) && delanteConDia.test(antes))) return true;
+    // «El jueves no puedo antes de las 6» no descarta el jueves, sino esas horas.
+    const niegaOtraCosa =
+      /^,?[^,.;]*?\b(?:no|tampoco) (?:[^\s,.;]+ ){1,4}?(?:antes de|despues de|hasta|a partir de|desde las|entre|(?:por|de) la (?:manana|tarde|noche)|de (?:las )?\d|a las?) /;
+    if (NO_VALE.test(detras)) return !niegaOtraCosa.test(`${detras} `);
+    const rato = detras.match(/^ (?:por|de) la (?:manana|tarde|noche)/)?.[0];
+    if (!rato || !NO_VALE.test(detras.slice(rato.length))) return false;
+    return !sigueConOtraHora(detras.slice(rato.length)) || enOrden.slice(i + 1).some(esDia);
+  };
+
+  const negada = enOrden.map(niega);
+  /** Lo que une dos menciones de una misma lista: «ni el lunes ni el martes». */
+  const entre = (i: number) =>
+    texto
+      .slice(enOrden[i]?.fin ?? 0, enOrden[i + 1]?.inicio ?? 0)
+      .replace(/ (?:el|las?|a las?)(?= $)/, '');
+  const quiereSi = (i: number) => /^,? si\b/.test(texto.slice(enOrden[i]?.fin ?? 0));
+  // «El lunes, el martes y el miércoles no puedo»: el «no» del último vale para todos.
+  let enLista = false;
+  for (let i = enOrden.length - 2; i >= 0; i--) {
+    const une = entre(i);
+    if (negada[i + 1] && !negada[i] && (/^ (?:y|ni|o) $/.test(une) || (enLista && une === ', '))) {
+      // En «no puedo el lunes, el martes…» el «no» va delante y no sube hacia atrás.
+      negada[i] = une === ' ni ' || !delante.test(texto.slice(0, enOrden[i + 1]?.inicio));
+      enLista = Boolean(negada[i]);
+    } else enLista = false;
+  }
+  // «Todos menos el lunes, el martes y el jueves»: y el del primero, para los de detrás.
+  const deTodos = /\b(?:menos|excepto|salvo|que no sean?)\b/;
+  const porDelante = enOrden.map(({ inicio }) => delante.test(texto.slice(0, inicio)));
+  for (let i = 0; i < enOrden.length - 1; i++) {
+    const une = entre(i);
+    const coma = une === ', ' && deTodos.test(texto.slice(0, enOrden[i]?.inicio));
+    if (negada[i] && !negada[i + 1] && !quiereSi(i + 1) && (/^ (?:y|ni) $/.test(une) || coma)) {
+      negada[i + 1] = Boolean(porDelante[i]);
+      porDelante[i + 1] = Boolean(porDelante[i]);
+    }
+  }
+
+  const queridas = enOrden.filter((_, i) => !negada[i]);
   const definitivas = queridas.filter((mencion, i) => {
     // «El martes, no, mejor el jueves»; «cambia el lunes por el martes».
     const siguiente = queridas[i + 1];
     if (!siguiente) return true;
-    const entre = texto.slice(mencion.fin, siguiente.inicio);
+    const enMedio = texto.slice(mencion.fin, siguiente.inicio);
     // «Cámbiala del jueves al viernes». La mención de un día con número ya incluye el «al».
     const antes = texto.slice(0, mencion.inicio);
-    const hacia = `${entre}${texto.slice(siguiente.inicio).match(/^al /)?.[0] ?? ''}`;
+    const hacia = `${enMedio}${texto.slice(siguiente.inicio).match(/^al /)?.[0] ?? ''}`;
     const cambia =
       PASA_DE_UNO_A_OTRO.test(antes) ||
       (/\bdel?(?: las?)? $/.test(antes) && mencion.valor.some((una) => elegidas.includes(una)));
     if (cambia && /^(?:(?!\b[yo]\b)[^,.;])* (?:al|a|para)(?: (?:el|las?))? $/.test(hacia))
       return false;
-    return !/\b(?:mejor|sino|perdon|digo|al final|no)\b|^ por (?:el|las?)? ?$/.test(entre);
+    return !/\b(?:mejor|sino|perdon|digo|al final|no)\b|^ por (?:el|las?)? ?$/.test(enMedio);
   });
-  return [...new Set(definitivas.flatMap((mencion) => mencion.valor))];
+  return {
+    quedan: [...new Set(definitivas.flatMap((mencion) => mencion.valor))],
+    // «En vez del martes» cambia el martes por otro, pero no dice que no pueda.
+    negadas: enOrden.filter(
+      ({ inicio }, i) =>
+        negada[i] && !/\ben (?:vez|lugar) del?(?: a)?(?: las?)? $/.test(texto.slice(0, inicio)),
+    ),
+  };
 }
 
 const SI_CLARO =
