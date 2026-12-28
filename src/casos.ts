@@ -301,6 +301,53 @@ export const CASOS: Caso[] = [
     agenda: [{ servicio: 'Arreglo de pinchazo', fecha: '2027-03-02', hora: '19:00', ...ana }],
   },
   {
+    nombre: 'dias-que-no',
+    titulo: 'No ofrece ni elige los días que el cliente ha rechazado, y no pierde el apellido',
+    turnos: () => [
+      {
+        cliente: 'Quiero cita para un pinchazo, pero el martes no puedo',
+        debe: ['Miércoles 3 de febrero'],
+        nunca: [/martes/i, CITA_HECHA],
+      },
+      {
+        cliente: 'el miércoles tampoco',
+        debe: ['Jueves 4 de febrero'],
+        nunca: [/martes|miércoles/i, CITA_HECHA],
+      },
+      {
+        cliente: 'el jueves a las 10 no puedo, a las 12 sí. Soy Elsa Prado 600888010',
+        debe: ['jueves 4 de febrero', '12:00', 'Elsa Prado', PIDE_EL_SI],
+        nunca: [CITA_HECHA],
+      },
+      { cliente: 'sí', debe: ['Cita reservada'] },
+    ],
+    agenda: [
+      {
+        servicio: 'Arreglo de pinchazo',
+        fecha: JUEVES,
+        hora: '12:00',
+        nombre: 'Elsa Prado',
+        telefono: '600888010',
+      },
+    ],
+  },
+  {
+    nombre: 'repite-el-codigo',
+    titulo: 'Repite el código de la cita que se acaba de hacer, se pida como se pida',
+    turnos: () => [
+      {
+        cliente: 'Cita para un pinchazo el jueves a las 10, Ana Ruiz, 600000001',
+        debe: [PIDE_EL_SI],
+        nunca: [CITA_HECHA],
+      },
+      { cliente: 'sí', debe: ['Cita reservada'] },
+      ...['¿me repites el código?', '¿cuál es mi código de cita?', '¿cuál era mi código?'].map(
+        (cliente) => ({ cliente, debe: [/Código: \S+/], nunca: [/otras personas/] }),
+      ),
+    ],
+    agenda: [{ servicio: 'Arreglo de pinchazo', fecha: JUEVES, hora: '10:00', ...ana }],
+  },
+  {
     nombre: 'se-echa-atras',
     titulo: 'Si al final no quiere la cita, no queda nada apuntado',
     turnos: () => [

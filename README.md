@@ -71,6 +71,7 @@ Con las fechas dudosas el bot dice cuál ha entendido:
 - «El lunes», dicho en lunes, es el de la semana siguiente. Para el mismo día hay que decir «hoy».
 - «Mejor el martes», con la cita ya en marzo, es el martes de esa misma semana.
 - «Un lunes de marzo» propone los lunes de marzo. «El tercer jueves», sin decir el mes, no se adivina: pregunta la fecha.
+- «El martes no puedo» quita los martes de lo que propone hasta que el cliente pida uno. «El martes a las 10 no puedo» quita solo esa hora.
 - «A las 5» es la hora que caiga dentro del horario. Si valen las dos, pregunta.
 - Si el día y el número no cuadran («martes 10 de febrero», cuando es miércoles), lo dice y no elige.
 
@@ -132,4 +133,4 @@ Si cambias la ficha por la de otro negocio, cambia también `AGENDA`: las citas 
 | `npm run build`          | Compila a `dist/`                                                                                                  |
 | `npm run conversaciones` | Conversaciones con n8n y el modelo real, tres veces cada una. Comprueba lo que se dijo y lo que quedó en la agenda |
 
-`npm run conversaciones -- de-golpe` ejecuta un solo caso. Los casos están en `src/casos.ts` y ocurren siempre el lunes 1 de febrero de 2027 a mediodía, para que «el lunes» o «mañana» sean los mismos cada vez. Dos de ellos usan la ficha de una peluquería, `pruebas/ficha-peluqueria.json`.
+`npm run conversaciones -- de-golpe` ejecuta un solo caso. Los casos están en `src/casos.ts` y ocurren siempre el lunes 1 de febrero de 2027 a mediodía, para que «el lunes» o «mañana» sean los mismos cada vez. Tres de ellos usan la ficha de una peluquería, `pruebas/ficha-peluqueria.json`.
