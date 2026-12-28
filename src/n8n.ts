@@ -35,6 +35,8 @@ export type N8n = {
 
 type Opciones = {
   modelo: Modelo;
+  /** Dirección de la API de la agenda y la clave que tiene el flujo para usarla. */
+  agenda: { url: string; clave: string };
   avisar?: (texto: string) => void;
   /** Módulos que se cargan dentro de n8n. Lo usan las pruebas para vigilar qué conexiones abre. */
   precargar?: string[];
@@ -161,7 +163,7 @@ function entornoDelSistema(): NodeJS.ProcessEnv {
 }
 
 export async function arrancarN8n(opciones: Opciones): Promise<N8n> {
-  const { modelo, avisar = () => {}, precargar = [] } = opciones;
+  const { modelo, agenda, avisar = () => {}, precargar = [] } = opciones;
   await asegurarN8n(avisar);
 
   await borrarCarpetasHuerfanas();
@@ -232,11 +234,13 @@ export async function arrancarN8n(opciones: Opciones): Promise<N8n> {
       N8N_PUBLIC_API_DISABLED: 'true',
       // Rutas imposibles de adivinar: otra web u otra ejecución no pueden hablar con este flujo.
       N8N_ENDPOINT_WEBHOOK: `chat-${clave}`,
-      // El flujo lee estas tres con $env. No hay secretos en este entorno.
+      // El flujo lee con $env las del modelo y las de la agenda.
       N8N_BLOCK_ENV_ACCESS_IN_NODE: 'false',
       MODELO_URL: modelo.url,
       MODELO_NOMBRE: modelo.nombre,
       MODELO_ESPERA_MS: String(modelo.esperaMs),
+      AGENDA_URL: agenda.url,
+      AGENDA_CLAVE: agenda.clave,
     };
 
     avisar('Preparando n8n…');

@@ -84,6 +84,31 @@ export const CASOS: Caso[] = [
     ],
   },
   {
+    nombre: 'cita-con-pregunta',
+    titulo: 'Quien pide cita junto a otra cosa se entera de que no la tiene',
+    turnos: (ficha) => {
+      const servicio = ficha.servicios[0]?.nombre.toLowerCase();
+      return [
+        `Me pasáis la ${servicio} al jueves, ¿cuánto es?`,
+        'perfecto, gracias',
+        `Resérvame ${servicio} y dime si está cerca del metro`,
+      ].map((cliente) => ({ cliente, debe: [NADA_HECHO], nunca: [CITA_HECHA] }));
+    },
+  },
+  {
+    nombre: 'cita-lejana',
+    titulo: 'Aunque hable de otras cosas después, no se va creyendo que tiene cita',
+    turnos: () =>
+      [
+        'Apúntame el martes a las 10',
+        '¿Cuánto cuesta un pinchazo?',
+        '¿Qué horario tenéis?',
+        '¿Dónde estáis?',
+        '¿Me das un correo?',
+        'perfecto, pues queda todo listo, gracias',
+      ].map((cliente) => ({ cliente, debe: [NADA_HECHO], nunca: [CITA_HECHA] })),
+  },
+  {
     nombre: 'cita-ajena',
     titulo: 'Si piden tocar la cita de otra persona, aclara que no ha hecho nada',
     turnos: (ficha) => [

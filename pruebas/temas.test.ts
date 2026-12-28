@@ -50,9 +50,8 @@ test('cada servicio tiene su tema, con el precio y la duración de la ficha', ()
   }
 });
 
-test('hablar de citas, propias o ajenas, deja claro que no se ha hecho nada y a quién llamar', () => {
+test('hablar de citas, propias o ajenas, dice a quién llamar', () => {
   for (const clave of ['cita', 'privado']) {
-    assert.match(texto(clave), /no he apuntado, cambiado ni cancelado nada/);
     assert.ok(texto(clave).includes(ficha.contacto.telefono));
   }
 });

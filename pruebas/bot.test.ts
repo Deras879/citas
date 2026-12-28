@@ -9,13 +9,15 @@ import { leerFicha } from '../src/ficha.ts';
 import { cerrarTodo } from '../src/procesos.ts';
 import { FICHA } from '../src/rutas.ts';
 import { abrirServidor } from '../src/servidor.ts';
-import { crearTemas } from '../src/temas.ts';
+import { AVISO_CITAS, crearTemas } from '../src/temas.ts';
 import { abrirModeloFalso, type ModeloFalso } from './modelo-falso.ts';
 
 const ficha = leerFicha(FICHA);
 const tema = (clave: string) => crearTemas(ficha).find((uno) => uno.clave === clave);
 const texto = (clave: string) => tema(clave)?.texto;
-const conNota = (clave: string) => `${texto(clave)}\n\n${tema(clave)?.nota}`;
+/** Lo que se contesta: los textos y, siempre al final, que no se ha tocado ninguna cita. */
+const respuestaCon = (...textos: (string | undefined)[]) => [...textos, AVISO_CITAS].join('\n\n');
+const conNota = (clave: string) => respuestaCon(texto(clave), tema(clave)?.nota);
 let falso: ModeloFalso;
 let bot: Bot;
 
@@ -24,6 +26,7 @@ before(async () => {
   bot = await arrancarBot({
     ficha,
     modelo: { url: falso.url, nombre: falso.nombre, esperaMs: 2000 },
+    archivoAgenda: ':memory:',
     precargar: [join(import.meta.dirname, 'apuntar-conexiones.cjs')],
   });
 });
@@ -58,19 +61,16 @@ test('un mensaje pasa por n8n, lo clasifica el modelo y vuelve con los datos de 
 
 test('contesta cada cosa que se pregunta, sin saludar de más', async () => {
   const { respuesta } = await enviar('¿Arregláis patinetes y a qué hora abrís?');
-  assert.equal(respuesta, `${texto('horario')}\n\n${texto('sin_dato')}`);
+  assert.equal(respuesta, respuestaCon(texto('horario'), texto('sin_dato')));
   assert.equal((await enviar('Hola, ¿dónde estáis?')).respuesta, conNota('direccion'));
-  assert.equal((await enviar('hola')).respuesta, texto('saludo'));
+  assert.equal((await enviar('hola')).respuesta, respuestaCon(texto('saludo')));
 });
 
 test('avisa, una sola vez, de que lo que no aparece no le consta', async () => {
   const { respuesta } = await enviar('¿Cuánto cuestan los frenos y un pinchazo?');
   const nota = tema('servicio_frenos')?.nota;
   assert.match(nota ?? '', /no tengo ese dato/);
-  assert.equal(
-    respuesta,
-    [texto('servicio_pinchazo'), texto('servicio_frenos'), nota].join('\n\n'),
-  );
+  assert.equal(respuesta, respuestaCon(texto('servicio_pinchazo'), texto('servicio_frenos'), nota));
 });
 
 test('si el modelo toma el aparcamiento por la dirección, el cliente sabe que no consta', async () => {
@@ -86,11 +86,42 @@ test('tras hablar de una cita, nada de lo que diga el bot suena a que está hech
     const { respuesta } = await enviar(mensaje, sesion);
     assert.match(respuesta ?? '', /no he apuntado, cambiado ni cancelado nada/, mensaje);
   }
-  assert.equal((await enviar('¿Ya está?', 'sin cita')).respuesta, texto('saludo'));
+  assert.equal((await enviar('¿Ya está?', 'sin cita')).respuesta, respuestaCon(texto('saludo')));
+});
+
+test('si el modelo no ve que le piden una cita, la respuesta avisa igual de que no la hay', async () => {
+  for (const [mensaje, clave] of [
+    ['Me pasáis la puesta a punto al jueves, ¿cuánto es?', 'servicio_puesta-a-punto'],
+    ['perfecto, gracias', 'despedida'],
+    ['Apúntame el jueves, ¿a qué hora abrís?', 'horario'],
+  ] as const) {
+    const { respuesta } = await enviar(mensaje, `sin verla: ${mensaje}`);
+    assert.ok(respuesta?.startsWith(texto(clave) ?? '-'), mensaje);
+    assert.ok(respuesta?.endsWith(AVISO_CITAS), mensaje);
+  }
+});
+
+test('que se habló de una cita no se olvida aunque después se pregunten muchas cosas', async () => {
+  const sesion = 'cita lejana';
+  await enviar('Resérvame mañana a las 10', sesion);
+  for (let i = 0; i < 6; i++) await enviar('¿A qué hora abrís?', sesion);
+  // El modelo falso toma «¿Ya está?» por un saludo: se contesta sobre la cita igualmente.
+  assert.equal((await enviar('¿Ya está?', sesion)).respuesta, respuestaCon(texto('cita')));
+  const { respuesta } = await enviar('perfecto, gracias', sesion);
+  assert.equal(respuesta, respuestaCon(texto('despedida')));
+});
+
+test('la agenda está en marcha con el bot y no contesta sin su clave', async () => {
+  const { url, claves } = bot.agenda;
+  assert.equal((await fetch(`${url}/historial`)).status, 401);
+  const conClave = { headers: { authorization: `Bearer ${claves.dueno}` } };
+  assert.deepEqual(await (await fetch(`${url}/historial`, conClave)).json(), { cambios: [] });
+  // Tampoco se llega a ella por el puerto del chat.
+  assert.equal((await fetch(`${bot.url}/historial`, conClave)).status, 404);
 });
 
 test('una clave que no existe no llega al cliente', async () => {
-  assert.equal((await enviar('clave inventada')).respuesta, texto('sin_dato'));
+  assert.equal((await enviar('clave inventada')).respuesta, respuestaCon(texto('sin_dato')));
 });
 
 test('el modelo recibe lo anterior de esa sesión y nada de las demás', async () => {
