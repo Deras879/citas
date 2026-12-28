@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test';
 import { promisify } from 'node:util';
 import { type Agenda, abrirAgenda } from '../src/agenda.ts';
 import { abrirApiAgenda } from '../src/api-agenda.ts';
+import { crearConversaciones } from '../src/conversacion.ts';
 import { leerFicha } from '../src/ficha.ts';
 import type { Servidor } from '../src/http.ts';
 import { FICHA } from '../src/rutas.ts';
@@ -27,7 +28,7 @@ let api: Servidor;
 before(async () => {
   const ahora = () => Date.parse('2027-02-01T11:00:00Z');
   agenda = abrirAgenda({ ficha, archivo: ':memory:', ahora });
-  api = await abrirApiAgenda(agenda, claves);
+  api = await abrirApiAgenda(agenda, claves, crearConversaciones({ ficha, agenda, ahora }));
 });
 after(async () => {
   await api.cerrar();
@@ -166,6 +167,20 @@ test('un dato que falta o está mal se rechaza y dice cuál es', async () => {
     assert.match(datos.error, esperado);
   }
   assert.match((await llamar('/citas/ver', { codigo: 'A' })).datos.error, /conversacion: falta/);
+});
+
+test('los turnos del chat los manda el flujo, y si vienen mal se rechazan', async () => {
+  const turno = {
+    sesion: 'z',
+    mensaje: 'hola',
+    vez: 0,
+    entendido: { peticiones: [{ pide: 'saluda', clave: 'saludo' }], servicio: '', nombre: '' },
+  };
+  assert.equal((await llamar('/turnos', turno, null)).estado, 401);
+  const { estado, datos } = await llamar('/turnos', turno);
+  assert.equal(estado, 200);
+  assert.match(datos.respuesta, /asistente automático/);
+  assert.equal((await llamar('/turnos', { ...turno, entendido: 'reservado' })).estado, 400);
 });
 
 test('una fecha disparatada no hace fallar la API', async () => {

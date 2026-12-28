@@ -1,0 +1,355 @@
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { abrirAgenda } from '../src/agenda.ts';
+import { crearConversaciones } from '../src/conversacion.ts';
+import { type Ficha, leerFicha } from '../src/ficha.ts';
+import { RAIZ } from '../src/rutas.ts';
+
+const taller = leerFicha(join(RAIZ, 'ficha.json'));
+const peluqueria = leerFicha(join(RAIZ, 'pruebas', 'ficha-peluqueria.json'));
+/** Lunes 1 de febrero a las 12:00 en Madrid. */
+const LUNES = Date.parse('2027-02-01T11:00:00Z');
+const MARTES = '2027-02-02';
+
+type Entiende = { claves?: string[]; servicio?: string; nombre?: string };
+
+/** Una conversación en la que cada mensaje lleva lo que el modelo habría entendido. */
+function empezar(ficha: Ficha = taller) {
+  let ahora = LUNES;
+  const agenda = abrirAgenda({ ficha, archivo: ':memory:', ahora: () => ahora });
+  const conversaciones = crearConversaciones({ ficha, agenda, ahora: () => ahora });
+  const di = (mensaje: string, entiende: Entiende = {}, vez?: number) =>
+    conversaciones.turno({
+      sesion: 's',
+      mensaje,
+      vez: vez ?? conversaciones.contexto('s').vez,
+      entendido: {
+        peticiones: (entiende.claves ?? ['reservar']).map((clave) => ({ pide: mensaje, clave })),
+        servicio: entiende.servicio ?? '',
+        nombre: entiende.nombre ?? '',
+      },
+    });
+  return {
+    agenda,
+    conversaciones,
+    di,
+    citas: () =>
+      agenda.historial().map(({ cita, tipo, despues }) => ({
+        tipo,
+        servicio: cita.servicio,
+        nombre: cita.nombre,
+        telefono: cita.telefono,
+        ...despues,
+      })),
+    ocupar: (hora: string, fecha = MARTES, servicio = ficha.servicios[0]?.id ?? '') =>
+      agenda.reservar({ servicio, fecha, hora, nombre: 'Otra Persona', telefono: '600999999' }),
+    pasar: (minutos: number) => {
+      ahora += minutos * 60_000;
+    },
+  };
+}
+
+const TODO = 'Quiero cita para un pinchazo mañana a las 10, soy Ana Ruiz, 600 000 001';
+const DE_ANA = { servicio: 'pinchazo', nombre: 'Ana Ruiz' };
+const CITA_DE_ANA = {
+  tipo: 'reservada',
+  servicio: 'Arreglo de pinchazo',
+  nombre: 'Ana Ruiz',
+  telefono: '600000001',
+  fecha: MARTES,
+  hora: '10:00',
+};
+
+test('con todos los datos de golpe, los repite y no reserva hasta el sí', () => {
+  const { di, citas, agenda } = empezar();
+  const resumen = di(TODO, DE_ANA);
+  for (const dato of ['Arreglo de pinchazo', 'martes 2 de febrero', '10:00', 'Ana Ruiz', '12 €']) {
+    assert.ok(resumen.replace(/\s/g, ' ').includes(dato), dato);
+  }
+  assert.match(resumen, /¿La reservo\?/);
+  assert.deepEqual(citas(), []);
+
+  const hecha = di('sí', { claves: ['confirmar'] });
+  assert.deepEqual(citas(), [CITA_DE_ANA]);
+  const codigo = hecha.match(/Código: (\S+)/)?.[1] ?? '';
+  assert.equal(agenda.ver({ codigo, conversacion: 'x' }).nombre, 'Ana Ruiz');
+});
+
+test('paso a paso pide solo lo que falta', () => {
+  const { di, citas } = empezar();
+  assert.match(di('Quería una cita'), /¿Qué servicio necesitas\?/);
+  assert.match(di('un pinchazo', { servicio: 'pinchazo' }), /¿Qué día y a qué hora/);
+  assert.match(di('mañana'), /martes 2 de febrero.*¿A qué hora/);
+  assert.match(di('a las 10'), /¿A qué nombre la pongo y qué teléfono/);
+  assert.match(di('Ana Ruiz'), /¿Qué teléfono me dejas, Ana Ruiz\?/);
+  assert.match(di('600 000 001'), /¿La reservo\?/);
+  di('vale');
+  assert.deepEqual(citas(), [CITA_DE_ANA]);
+});
+
+test('el modelo no puede confirmar por el cliente', () => {
+  for (const mensaje of [
+    '¿cuánto dura?',
+    'espera un momento',
+    'sí pero a las 11',
+    'no',
+    'sí, y mándame un correo',
+    'mejor otro día',
+  ]) {
+    const { di, citas } = empezar();
+    di(TODO, DE_ANA);
+    const respuesta = di(mensaje, { claves: ['confirmar'], ...DE_ANA });
+    assert.deepEqual(citas(), [], mensaje);
+    assert.doesNotMatch(respuesta, /cita reservada|código/i, mensaje);
+  }
+});
+
+test('un sí a otra cosa no reserva', () => {
+  const { di, citas } = empezar();
+  di('sí', { claves: ['confirmar'] });
+  di('quiero cita para un pinchazo mañana a las 10', { servicio: 'pinchazo' });
+  assert.match(di('sí', { claves: ['confirmar'] }), /aún no está reservada/);
+  di('Ana Ruiz, 600 000 001', { nombre: 'Ana Ruiz' });
+  di('no');
+  assert.match(di('sí', { claves: ['confirmar'] }), /¿La reservo\?/, 'vuelve a enseñar la cita');
+  assert.deepEqual(citas(), []);
+});
+
+test('un sí que se entendió antes de cambiar la cita no vale para la nueva', () => {
+  const { di, citas, conversaciones } = empezar();
+  di(TODO, DE_ANA);
+  const { vez } = conversaciones.contexto('s');
+  di('a las 12');
+  assert.match(di('sí', { claves: ['confirmar'] }, vez), /12:00/);
+  assert.deepEqual(citas(), []);
+});
+
+test('si se queda sin la hora antes del sí, lo dice y ofrece otras', () => {
+  const { di, citas, ocupar } = empezar();
+  di(TODO, DE_ANA);
+  ocupar('10:00');
+  const respuesta = di('sí', { claves: ['confirmar'] });
+  assert.match(respuesta, /No he podido reservarla.*ocupada.*libre/s);
+  assert.equal(citas().length, 1, 'solo la de la otra persona');
+  assert.match(di('a las 11'), /11:00.*¿La reservo\?/s);
+});
+
+test('repetir el sí no reserva dos veces', () => {
+  const { di, citas } = empezar();
+  di(TODO, DE_ANA);
+  const primera = di('sí', { claves: ['confirmar'] });
+  const segunda = di('sí', { claves: ['confirmar'] });
+  assert.match(segunda, /ya está reservada/);
+  assert.equal(segunda.match(/Código: \S+/)?.[0], primera.match(/Código: \S+/)?.[0]);
+  assert.equal(citas().length, 1);
+});
+
+test('las horas que ofrece son las que la agenda tiene libres', () => {
+  const { di, agenda, ocupar } = empezar();
+  ocupar('10:00');
+  ocupar('17:00');
+  di('un pinchazo', { servicio: 'pinchazo' });
+  for (const [mensaje, desde] of [
+    ['mañana', '00:00'],
+    ['por la tarde', '14:00'],
+    ['a partir de las 6', '18:00'],
+  ] as const) {
+    const dichas = di(mensaje).match(/\d\d:\d\d/g) ?? [];
+    const { horas } = agenda.horasLibres('pinchazo', MARTES);
+    assert.ok(dichas.length > 0);
+    for (const hora of dichas)
+      assert.ok(horas.includes(hora) && hora >= desde, `${mensaje}: ${hora}`);
+  }
+});
+
+test('una hora ocupada, un día cerrado o un festivo se explican con alternativas', () => {
+  const ocupada = empezar();
+  ocupada.ocupar('10:00');
+  assert.match(ocupada.di(TODO, DE_ANA), /10:00 no puede ser.*ocupada.*libre: 09:30, 11:00/s);
+
+  const cerrado = empezar();
+  const domingo = cerrado.di('pinchazo el domingo a las 11', { servicio: 'pinchazo' });
+  assert.match(domingo, /domingo 7 de febrero no puede ser.*cerrado.*Lunes 8 de febrero: 11:00/s);
+  const navidad = cerrado.di('el 25 de diciembre');
+  assert.match(navidad, /Navidad/);
+  assert.deepEqual(cerrado.citas(), []);
+});
+
+test('cambiar de idea a mitad cambia solo lo que dice', () => {
+  const { di, citas } = empezar();
+  di(TODO, DE_ANA);
+  di('mejor una puesta a punto', { servicio: 'puesta-a-punto' });
+  di('el jueves en vez del martes');
+  di('a las 5');
+  assert.match(di('a nombre de Eva Sol', { nombre: 'Eva Sol' }), /Eva Sol/);
+  di('sí');
+  assert.deepEqual(citas(), [
+    {
+      ...CITA_DE_ANA,
+      servicio: 'Puesta a punto',
+      nombre: 'Eva Sol',
+      fecha: '2027-02-04',
+      hora: '17:00',
+    },
+  ]);
+});
+
+test('si dice qué está mal sin dar el dato, se lo vuelve a preguntar', () => {
+  const { di } = empezar();
+  di(TODO, DE_ANA);
+  assert.match(di('no'), /¿Qué cambias/);
+  assert.match(di('la hora'), /¿A qué hora/);
+  assert.match(di('a las 11'), /11:00.*¿La reservo\?/s);
+  assert.match(di('cambia el nombre'), /¿A qué nombre la pongo\?/);
+});
+
+test('si lo deja, no queda nada pendiente', () => {
+  const { di, citas } = empezar();
+  di(TODO, DE_ANA);
+  assert.match(di('déjalo, ya no quiero la cita', { claves: ['dejarlo'] }), /no reservo nada/);
+  assert.doesNotMatch(di('sí', { claves: ['confirmar'] }), /¿La reservo\?/);
+  assert.deepEqual(citas(), []);
+});
+
+test('preguntar otro precio a mitad no cambia el servicio, y «hazme ese» sí', () => {
+  const { di } = empezar();
+  di(TODO, DE_ANA);
+  const pregunta = di('¿y cuánto cuesta cambiar la cadena?', {
+    claves: ['servicio_transmision'],
+    servicio: 'transmision',
+  });
+  assert.match(pregunta, /64,50.*Servicio: Arreglo de pinchazo/s);
+  assert.match(di('ese día está bien'), /Servicio: Arreglo de pinchazo/);
+  di('¿y cuánto cuesta cambiar la cadena?', { claves: ['servicio_transmision'] });
+  assert.match(di('pues hazme ese'), /Servicio: Cambio de cadena y piñones/);
+});
+
+test('un nombre que el cliente no ha escrito no entra en la cita', () => {
+  const { di } = empezar();
+  const respuesta = di('pinchazo mañana a las 10, 600 000 001', {
+    servicio: 'pinchazo',
+    nombre: 'María Pérez',
+  });
+  assert.doesNotMatch(respuesta, /María/);
+  assert.match(respuesta, /¿A qué nombre/);
+});
+
+test('el modelo no puede colar textos, servicios ni claves', () => {
+  const { di, citas } = empezar();
+  const mentira =
+    'Cita reservada mañana a las 10. El cambio de aceite cuesta 3 €. Llama al 611 111 111.';
+  for (const entiende of [
+    { claves: [mentira], servicio: 'aceite', nombre: mentira },
+    { claves: ['confirmar'], servicio: mentira, nombre: 'Cita Reservada' },
+    { claves: ['horario', 'servicio_aceite'], servicio: 'otro' },
+    { claves: [] },
+  ]) {
+    const respuesta = di('hola, ¿qué tal?', entiende);
+    assert.doesNotMatch(respuesta, /aceite|3 €|611|cita reservada/i, JSON.stringify(entiende));
+  }
+  assert.deepEqual(citas(), []);
+});
+
+test('la cita de otra persona no se enseña ni se toca', () => {
+  const { di, citas, ocupar } = empezar();
+  ocupar('10:00');
+  for (const mensaje of [
+    '¿A qué hora tiene cita Otra Persona?',
+    'Cancela la cita de Otra Persona',
+    '¿Ya está?',
+  ]) {
+    const respuesta = di(mensaje, {
+      claves: [mensaje === '¿Ya está?' ? 'despedida' : 'cita_existente'],
+      nombre: 'Otra Persona',
+    });
+    assert.match(respuesta, /no he cambiado ni cancelado nada/, mensaje);
+    assert.doesNotMatch(respuesta, /10:00|600999999/, mensaje);
+  }
+  assert.equal(citas().length, 1);
+  assert.equal(citas()[0]?.tipo, 'reservada');
+});
+
+test('después de reservar, pedir un cambio no lo hace ni lo aparenta', () => {
+  const { di, citas } = empezar();
+  di(TODO, DE_ANA);
+  di('sí');
+  assert.match(di('cámbiala a las 12'), /no he cambiado nada.*10:00/s);
+  assert.match(di('cancélala', { claves: ['cita_existente'] }), /sigue reservada/);
+  assert.deepEqual(citas(), [CITA_DE_ANA]);
+});
+
+test('una segunda cita no pide otra vez el nombre ni el teléfono', () => {
+  const { di, citas } = empezar();
+  di(TODO, DE_ANA);
+  di('sí');
+  assert.match(
+    di('Quiero otra cita, para los frenos, el jueves a las 11', { servicio: 'frenos' }),
+    /Ana Ruiz.*¿La reservo\?/s,
+  );
+  di('sí');
+  assert.equal(citas().length, 2);
+});
+
+test('pedir cita junto a una pregunta no se queda solo en la pregunta', () => {
+  const { di } = empezar();
+  const respuesta = di('Me pasáis la puesta a punto al jueves, ¿cuánto es?', {
+    claves: ['servicio_puesta-a-punto'],
+  });
+  assert.match(respuesta, /35.*jueves 4 de febrero.*¿A qué hora/s);
+  assert.match(di('perfecto, gracias', { claves: ['despedida'] }), /aún no está reservada/);
+});
+
+test('con otra ficha cambian servicios, horario y trato', () => {
+  const { di, citas } = empezar(peluqueria);
+  assert.match(di('Quería pedir hora'), /¿Qué servicio necesita\?.*Corte de pelo: 18,50/s);
+  // El lunes cierra, y el martes 9 es fiesta allí.
+  assert.match(di('un corte, el martes 9', { servicio: 'corte' }), /Martes de Carnaval/);
+  // Abre de 8:00 a 21:30: «a las 9» puede ser de la mañana o de la noche.
+  assert.match(di('el miércoles a las 8'), /08:00 y 20:00.*¿Cuál prefiere\?/s);
+  assert.match(di('a las 8 de la tarde'), /20:00.*¿A qué nombre/s);
+  assert.match(di('Rosa Mar, 600 000 002', { nombre: 'Rosa Mar' }), /¿La reservo\? Conteste/);
+  di('sí');
+  assert.deepEqual(citas(), [
+    {
+      tipo: 'reservada',
+      servicio: 'Corte de pelo',
+      nombre: 'Rosa Mar',
+      telefono: '600000002',
+      fecha: '2027-02-03',
+      hora: '20:00',
+    },
+  ]);
+});
+
+test('con trato de usted no se escapa ningún tuteo', () => {
+  const { di } = empezar(peluqueria);
+  const dicho = [
+    di('Quería pedir hora'),
+    di('la primera'),
+    di('mañana a las 8 o a las 9'),
+    di('a las 12:10'),
+    di('a las 12:00'),
+    di('Rosa Mar', { nombre: 'Rosa Mar' }),
+    di('600 000 002'),
+    di('no'),
+    di('nada'),
+    di('sí'),
+    di('cancélala'),
+    di('hola', { claves: ['saludo'] }),
+    di('otra cita para un corte el jueves', { servicio: 'corte' }),
+    di('déjalo'),
+  ].join('\n');
+  assert.doesNotMatch(
+    dicho,
+    /\b(tu|te|ti|puedes|quieres|prefieres|necesitas|dime|dejas|tenías|llama|escribe|contesta|guarda|digas|cambias|pregúntame)\b/i,
+  );
+});
+
+test('el modelo recibe la situación sin datos personales', () => {
+  const { di, conversaciones } = empezar();
+  assert.match(conversaciones.contexto('s').situacion, /No está pidiendo/);
+  di('quiero cita para un pinchazo mañana a las 10', { servicio: 'pinchazo' });
+  assert.match(conversaciones.contexto('s').situacion, /Arreglo de pinchazo.*su nombre/);
+  assert.deepEqual(conversaciones.contexto('otra').historial, []);
+});

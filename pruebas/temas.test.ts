@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { leerFicha } from '../src/ficha.ts';
 import { FICHA } from '../src/rutas.ts';
-import { crearTemas, formatoPrecio, textoHorario } from '../src/temas.ts';
+import { crearTemas, formatoPrecio, textoAbre, textoHorario } from '../src/temas.ts';
 
 const ficha = leerFicha(FICHA);
 const texto = (clave: string, deFicha = ficha, ahora?: Date) =>
@@ -50,10 +50,18 @@ test('cada servicio tiene su tema, con el precio y la duración de la ficha', ()
   }
 });
 
-test('hablar de citas, propias o ajenas, dice a quién llamar', () => {
-  for (const clave of ['cita', 'privado']) {
-    assert.ok(texto(clave).includes(ficha.contacto.telefono));
+test('lo que no sabe o no puede hacer lo dice, y manda al contacto de la ficha', () => {
+  for (const clave of ['privado', 'ajeno', 'sin_dato']) {
+    assert.ok(texto(clave).includes(ficha.contacto.telefono), clave);
+    assert.ok(texto(clave).includes(ficha.contacto.correo), clave);
   }
+});
+
+test('dice si abre un día concreto, también si es festivo', () => {
+  const dia = (fecha: string) => textoAbre(ficha, fecha, '2026-12-28');
+  assert.equal(dia('2027-01-06'), 'El miércoles 6 de enero de 2027 está cerrado (Reyes).');
+  assert.equal(dia('2027-01-03'), 'El domingo 3 de enero de 2027 está cerrado.');
+  assert.equal(dia('2027-01-09'), 'El sábado 9 de enero de 2027 abrimos de 10:00 a 13:30.');
 });
 
 test('con trato de usted no se escapa ningún tuteo', () => {
@@ -62,7 +70,7 @@ test('con trato de usted no se escapa ningún tuteo', () => {
     tono: { tratamiento: 'usted' as const, saludo: 'Buenos días.', despedida: 'A su servicio.' },
   };
   const todo = crearTemas(deUsted)
-    .map((tema) => `${tema.texto} ${tema.nota ?? ''} ${tema.trasCita ?? ''}`)
+    .map((tema) => `${tema.texto} ${tema.nota ?? ''}`)
     .join('\n');
   assert.doesNotMatch(todo, /\b(tu|puedes|preguntabas|recuerda|necesitas|llama|escribe|ti)\b/i);
 });

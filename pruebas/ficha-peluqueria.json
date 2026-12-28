@@ -1,0 +1,48 @@
+{
+  "nombre": "Peluquería Marea Alta",
+  "actividad": "una peluquería",
+  "presentacion": "Cortamos, teñimos y peinamos con cita previa.",
+  "soloPara": "personas adultas",
+  "direccion": {
+    "calle": "Paseo de las Olas, 7",
+    "codigoPostal": "00021",
+    "localidad": "Puerto Espuma"
+  },
+  "contacto": {
+    "telefono": "900 000 021",
+    "correo": "citas@mareaalta.example"
+  },
+  "zonaHoraria": "Atlantic/Canary",
+  "moneda": "EUR",
+  "horario": {
+    "lunes": [],
+    "martes": [{ "abre": "08:00", "cierra": "21:30" }],
+    "miercoles": [{ "abre": "08:00", "cierra": "21:30" }],
+    "jueves": [{ "abre": "08:00", "cierra": "21:30" }],
+    "viernes": [{ "abre": "08:00", "cierra": "21:30" }],
+    "sabado": [{ "abre": "09:00", "cierra": "15:00" }],
+    "domingo": []
+  },
+  "diasCerrados": [{ "fecha": "2027-02-09", "motivo": "Martes de Carnaval" }],
+  "servicios": [
+    {
+      "id": "corte",
+      "nombre": "Corte de pelo",
+      "descripcion": "Lavado, corte y secado.",
+      "precio": 18.5,
+      "duracionMinutos": 40
+    },
+    {
+      "id": "tinte",
+      "nombre": "Tinte completo",
+      "descripcion": "Color en todo el cabello, con lavado y secado.",
+      "precio": 46,
+      "duracionMinutos": 120
+    }
+  ],
+  "tono": {
+    "tratamiento": "usted",
+    "saludo": "Buenos días.",
+    "despedida": "Gracias a usted. Hasta pronto."
+  }
+}

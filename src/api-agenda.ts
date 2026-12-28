@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { z } from 'zod';
 import type { Agenda } from './agenda.ts';
+import { type Conversaciones, esquemaTurno } from './conversacion.ts';
 import { ErrorHttp, escuchar, leerJson, responderJson, type Servidor } from './http.ts';
 import { type Motivo, Rechazo } from './rechazo.ts';
 
@@ -58,7 +59,7 @@ type Ruta = {
   quien: keyof Claves;
   estado?: number;
   /** `datos` es el cuerpo en JSON, o lo que va tras la interrogación si es GET. */
-  hacer: (agenda: Agenda, datos: unknown) => object;
+  hacer: (agenda: Agenda, datos: unknown, conversaciones: Conversaciones) => object;
 };
 
 const RUTAS: Record<string, Ruta> = {
@@ -73,6 +74,13 @@ const RUTAS: Record<string, Ruta> = {
     quien: 'flujo',
     estado: 201,
     hacer: (agenda, datos) => agenda.reservar(validar(esquemaReserva, datos)),
+  },
+  /** Un mensaje del chat, ya entendido por el modelo. Aquí se decide y se escribe la respuesta. */
+  'POST /turnos': {
+    quien: 'flujo',
+    hacer: (_, datos, conversaciones) => ({
+      respuesta: conversaciones.turno(validar(esquemaTurno, datos)),
+    }),
   },
   // El código va en el cuerpo y no en la dirección, que acaba en registros e historiales.
   'POST /citas/ver': {
@@ -117,7 +125,11 @@ function validar<T extends z.ZodType>(esquema: T, datos: unknown): z.infer<T> {
   throw new ErrorHttp(400, problemas.join('; '));
 }
 
-export async function abrirApiAgenda(agenda: Agenda, claves: Claves): Promise<Servidor> {
+export async function abrirApiAgenda(
+  agenda: Agenda,
+  claves: Claves,
+  conversaciones: Conversaciones,
+): Promise<Servidor> {
   // Se comparan las huellas, que miden siempre lo mismo.
   const huella = (clave: string) => createHash('sha256').update(clave).digest();
   const delFlujo = huella(claves.flujo);
@@ -144,7 +156,7 @@ export async function abrirApiAgenda(agenda: Agenda, claves: Claves): Promise<Se
       peticion.method === 'GET'
         ? Object.fromEntries(new URLSearchParams(consulta))
         : await leerJson(peticion);
-    responderJson(respuesta, ruta.estado ?? 200, ruta.hacer(agenda, datos));
+    responderJson(respuesta, ruta.estado ?? 200, ruta.hacer(agenda, datos, conversaciones));
   }
 
   const servidor = createServer((peticion, respuesta) => {
