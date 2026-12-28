@@ -1,0 +1,241 @@
+:root {
+  --tinta: #14323a;
+  --tinta-suave: #4d666c;
+  --papel: #ffffff;
+  --suelo: #e4edee;
+  --cuadro: #0b6272;
+  --cuadro-oscuro: #084c59;
+  --reflectante: #f2b600;
+  --fallo: #a3271b;
+  --asentar: cubic-bezier(0.16, 1, 0.3, 1);
+  color: var(--tinta);
+  background: var(--papel);
+  /* DIN, la letra de las señales de tráfico, donde el sistema la tenga. */
+  font:
+    17px / 1.5 Bahnschrift,
+    "DIN Alternate",
+    "Roboto Condensed",
+    system-ui,
+    sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+header,
+main {
+  width: 100%;
+  max-width: 44rem;
+  margin-inline: auto;
+  padding-inline: 16px;
+}
+
+header {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding-block: 16px;
+}
+
+h1 {
+  font-size: 1.5rem;
+  line-height: 1.15;
+}
+
+header p {
+  color: var(--tinta-suave);
+  font-size: 0.95rem;
+}
+
+main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: 16px;
+}
+
+#mensajes {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden auto;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--suelo);
+  scrollbar-color: #9db3b7 transparent;
+  scrollbar-width: thin;
+}
+
+.mensaje {
+  max-width: min(85%, 34rem);
+  padding: 8px 16px;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.bot {
+  align-self: flex-start;
+  border-bottom-left-radius: 4px;
+  background: var(--papel);
+  transform-origin: left bottom;
+}
+
+.cliente {
+  align-self: flex-end;
+  border-bottom-right-radius: 4px;
+  background: var(--cuadro);
+  color: #fff;
+  transform-origin: right bottom;
+}
+
+.espera {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--tinta-suave);
+}
+
+.error {
+  border-left: 4px solid var(--fallo);
+}
+
+#aviso {
+  min-height: 1.5em;
+  padding-block: 4px;
+  color: var(--fallo);
+  font-size: 0.95rem;
+}
+
+label {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.fila {
+  display: flex;
+  gap: 8px;
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding-inline: 16px;
+  border: 2px solid #6d878d;
+  border-radius: 8px;
+  background: var(--papel);
+  color: inherit;
+  font: inherit;
+  transition: border-color 0.15s;
+}
+
+input:focus {
+  border-color: var(--cuadro);
+}
+
+button {
+  min-height: 48px;
+  padding-inline: 24px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--cuadro);
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  touch-action: manipulation;
+  transition:
+    background-color 0.15s,
+    transform 0.16s var(--asentar);
+}
+
+form button {
+  min-width: 7.5rem;
+}
+
+.error button {
+  display: block;
+  margin-block: 8px;
+}
+
+button:active {
+  transform: scale(0.97);
+}
+
+button[aria-busy="true"] {
+  background: var(--tinta-suave);
+  cursor: progress;
+}
+
+:focus-visible {
+  outline: 3px solid var(--reflectante);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  button:not([aria-busy="true"]):hover {
+    background: var(--cuadro-oscuro);
+  }
+}
+
+@keyframes asomar {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+}
+
+@keyframes girar {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@keyframes llegar-rodando {
+  from {
+    opacity: 0;
+    transform: translateX(-64px) rotate(-1turn);
+  }
+}
+
+@keyframes sacudir {
+  25%,
+  75% {
+    translate: -6px;
+  }
+  50% {
+    translate: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  header .rueda {
+    animation: llegar-rodando 0.9s var(--asentar) both;
+  }
+
+  .mensaje {
+    animation: asomar 0.26s var(--asentar) both;
+  }
+
+  .espera .rueda {
+    animation: girar 0.9s linear infinite;
+  }
+
+  .mensaje.error {
+    animation:
+      asomar 0.26s var(--asentar) both,
+      sacudir 0.32s 0.1s;
+  }
+}

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>{{negocio}}: chat</title>
+    <link rel="icon" href="/rueda.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/chat.css" />
+    <script type="module" src="/chat.js"></script>
+  </head>
+  <body>
+    <header>
+      <img class="rueda" src="/rueda.svg" alt="" width="40" height="40" />
+      <div>
+        <h1>{{negocio}}</h1>
+        <p>Asistente automático</p>
+      </div>
+    </header>
+    <main>
+      <div id="mensajes" role="log" aria-label="Conversación">
+        <p class="mensaje bot">{{saludo}}</p>
+      </div>
+      <p id="aviso" role="status"></p>
+      <form id="formulario" autocomplete="off">
+        <label for="texto">Mensaje</label>
+        <div class="fila">
+          <input id="texto" name="texto" maxlength="1000" enterkeyhint="send" />
+          <button type="submit"><span class="letrero">Enviar</span></button>
+        </div>
+      </form>
+    </main>
+    <noscript>Este chat necesita JavaScript.</noscript>
+  </body>
+</html>
