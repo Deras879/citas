@@ -1,0 +1,26 @@
+{
+  "name": "citas",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bot de demostración que atiende por chat a los clientes de un taller de bicicletas inventado",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node src/dev.ts",
+    "lint": "biome check . && tsc --noEmit",
+    "test": "node --test --test-timeout=1200000 \"pruebas/*.test.ts\"",
+    "build": "tsc -p tsconfig.build.json",
+    "conversaciones": "node src/conversaciones.ts",
+    "n8n:instalar": "node src/instalar-n8n.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
+  }
+}

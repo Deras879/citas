@@ -1,0 +1,67 @@
+{
+  "nombre": "Taller Piñón Libre",
+  "actividad": "un taller de bicicletas",
+  "presentacion": "Reparamos y ponemos a punto bicicletas de paseo, de montaña y de carretera.",
+  "soloPara": "bicicletas de paseo, de montaña y de carretera",
+  "direccion": {
+    "calle": "Calle del Pedal, 14",
+    "codigoPostal": "00014",
+    "localidad": "Villarrueda"
+  },
+  "contacto": {
+    "telefono": "900 000 014",
+    "correo": "hola@pinonlibre.example"
+  },
+  "zonaHoraria": "Europe/Madrid",
+  "moneda": "EUR",
+  "horario": {
+    "lunes": [{ "abre": "09:30", "cierra": "14:00" }, { "abre": "16:30", "cierra": "20:00" }],
+    "martes": [{ "abre": "09:30", "cierra": "14:00" }, { "abre": "16:30", "cierra": "20:00" }],
+    "miercoles": [{ "abre": "09:30", "cierra": "14:00" }, { "abre": "16:30", "cierra": "20:00" }],
+    "jueves": [{ "abre": "09:30", "cierra": "14:00" }, { "abre": "16:30", "cierra": "20:00" }],
+    "viernes": [{ "abre": "09:30", "cierra": "14:00" }, { "abre": "16:30", "cierra": "20:00" }],
+    "sabado": [{ "abre": "10:00", "cierra": "13:30" }],
+    "domingo": []
+  },
+  "diasCerrados": [
+    { "fecha": "2027-01-01", "motivo": "Año Nuevo" },
+    { "fecha": "2027-01-06", "motivo": "Reyes" },
+    { "fecha": "2027-05-01", "motivo": "Día del Trabajo" },
+    { "fecha": "2027-12-25", "motivo": "Navidad" }
+  ],
+  "servicios": [
+    {
+      "id": "puesta-a-punto",
+      "nombre": "Puesta a punto",
+      "descripcion": "Ajuste de frenos y cambios, engrase y presión de las ruedas.",
+      "precio": 35,
+      "duracionMinutos": 60
+    },
+    {
+      "id": "pinchazo",
+      "nombre": "Arreglo de pinchazo",
+      "descripcion": "Reparación o cambio de la cámara de una rueda, con la cámara incluida.",
+      "precio": 12,
+      "duracionMinutos": 30
+    },
+    {
+      "id": "frenos",
+      "nombre": "Cambio de pastillas de freno",
+      "descripcion": "Pastillas nuevas en las dos ruedas y ajuste.",
+      "precio": 28,
+      "duracionMinutos": 45
+    },
+    {
+      "id": "transmision",
+      "nombre": "Cambio de cadena y piñones",
+      "descripcion": "Cadena y piñones nuevos, montaje y ajuste del cambio.",
+      "precio": 64.5,
+      "duracionMinutos": 90
+    }
+  ],
+  "tono": {
+    "tratamiento": "tú",
+    "saludo": "¡Hola!",
+    "despedida": "¡Gracias a ti! Que tengas buena ruta."
+  }
+}

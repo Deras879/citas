@@ -4,14 +4,14 @@ Un bot atiende por chat a los clientes de un taller de bicicletas inventado. Les
 
 ## Quién lo usa
 
-| Quien escribe | Qué consigue |
-|---|---|
-| Cliente nuevo que quiere cita | El bot pide servicio, día, nombre y teléfono, ofrece horas libres y reserva |
-| Cliente que quiere moverla | El bot comprueba que es suya, ofrece otras horas y la cambia |
-| Cliente que quiere cancelar | El bot comprueba que es suya, pide confirmación y libera la hora |
-| Alguien que solo pregunta | Horario, precios, servicios y dirección, sacados de la ficha del negocio |
-| Alguien a quien el bot no puede ayudar | Deja un aviso al dueño con lo que necesita y cómo contactar |
-| El dueño | Una página con las citas del día y la semana, los cambios y los avisos |
+| Quien escribe                          | Qué consigue                                                                |
+| -------------------------------------- | --------------------------------------------------------------------------- |
+| Cliente nuevo que quiere cita          | El bot pide servicio, día, nombre y teléfono, ofrece horas libres y reserva |
+| Cliente que quiere moverla             | El bot comprueba que es suya, ofrece otras horas y la cambia                |
+| Cliente que quiere cancelar            | El bot comprueba que es suya, pide confirmación y libera la hora            |
+| Alguien que solo pregunta              | Horario, precios, servicios y dirección, sacados de la ficha del negocio    |
+| Alguien a quien el bot no puede ayudar | Deja un aviso al dueño con lo que necesita y cómo contactar                 |
+| El dueño                               | Una página con las citas del día y la semana, los cambios y los avisos      |
 
 Fuera del MVP: WhatsApp, Google Calendar, recordatorios, pagos, varios empleados, voz y publicarlo en internet.
 
