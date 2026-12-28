@@ -100,3 +100,64 @@ test('solo es un sí lo que no trae nada más', () => {
     'no|¿sí?|sí pero a las 11|sí quiero cambiar la hora|vale, ¿y cuánto dura?|si puedes el martes|gracias|no está bien|sí, a nombre de Luis|todo mal';
   for (const no of noes.split('|')) assert.equal(esSi(no), false, no);
 });
+
+test('un día dicho por su orden en el mes, o sin decir cuál, no se toma por el próximo', () => {
+  const casos: [string, string[]][] = [
+    ['el primer lunes de marzo', ['2027-03-01']],
+    ['el último viernes del mes', ['2027-02-26']],
+    ['el segundo martes del mes que viene', ['2027-03-09']],
+    ['el penúltimo martes de abril', ['2027-04-20']],
+    ['el 1er lunes de enero', ['2028-01-03']],
+    ['el lunes de la primera semana de marzo', ['2027-03-01']],
+    ['un lunes de marzo', ['2027-03-01', '2027-03-08', '2027-03-15', '2027-03-22', '2027-03-29']],
+    ['el primer lunes que tengáis', ['2027-02-08']],
+    ['el lunes, soy Julio Ríos', ['2027-02-08']],
+  ];
+  for (const [mensaje, esperado] of casos) assert.deepEqual(fechas(mensaje), esperado, mensaje);
+  const propuesto = { hoy, ofrecidas: ['2027-02-01'] };
+  assert.deepEqual(leer('el primer lunes de marzo', propuesto).fechas, ['2027-03-01']);
+  for (const mensaje of ['el tercer jueves', 'el quinto lunes de febrero']) {
+    assert.deepEqual(fechas(mensaje), [], mensaje);
+    assert.ok(leer(mensaje, { hoy }).fechaRara, mensaje);
+  }
+});
+
+test('un límite dicho en negativo es el contrario, y no descarta el día', () => {
+  const desdeLas18 = { desde: '18:00', hasta: '24:00' };
+  for (const mensaje of [
+    'no puedo antes de las 6',
+    'antes de las 6 no puedo',
+    'no puedo hasta las 6',
+    'pero no antes de las 6',
+  ]) {
+    const { fechas: dias, rango } = leer(`el jueves, ${mensaje}`, { hoy });
+    assert.deepEqual(rango, desdeLas18, mensaje);
+    assert.deepEqual(dias, ['2027-02-04'], mensaje);
+  }
+  const rango = (mensaje: string) => leer(mensaje, { hoy }).rango;
+  assert.deepEqual(rango('no puedo después de las 7'), { desde: '00:00', hasta: '19:00' });
+  assert.deepEqual(rango('no puedo por la tarde'), { desde: '00:00', hasta: '14:00' });
+  assert.deepEqual(rango('no puedo de 10 a 12')?.salvo, { desde: '10:00', hasta: '12:00' });
+  const conDia = leer('el jueves por la tarde no puedo', { hoy });
+  assert.deepEqual([conDia.fechas, conDia.rango], [[], undefined]);
+});
+
+test('«de X a Y» cambia una cosa por otra cuando lo dice o cuando X es lo que había', () => {
+  assert.deepEqual(horas('cámbiame de las 10 a las 12'), ['12:00']);
+  assert.deepEqual(fechas('cambia del jueves al viernes'), ['2027-02-05']);
+  assert.deepEqual(fechas('pásala del 4 al 5'), ['2027-02-05']);
+  const elegidas = ['2027-02-04', '10:00'];
+  assert.deepEqual(leer('de las 10 a las 12', { hoy, elegidas }).horas, ['12:00']);
+  assert.deepEqual(leer('del jueves al viernes', { hoy, elegidas }).fechas, ['2027-02-05']);
+  assert.deepEqual(leer('de las 10 a las 12', { hoy }).rango, { desde: '10:00', hasta: '12:00' });
+});
+
+test('con la cita ya puesta, otro día se busca cerca de ella', () => {
+  const elegidas = ['2027-03-15', '10:00'];
+  const lee = (mensaje: string) => leer(mensaje, { hoy, elegidas }).fechas;
+  assert.deepEqual(lee('mejor el martes'), ['2027-03-16']);
+  assert.deepEqual(lee('cambia del lunes al martes'), ['2027-03-16']);
+  assert.deepEqual(lee('el 19'), ['2027-03-19']);
+  assert.deepEqual(lee('este martes'), ['2027-02-02']);
+  assert.deepEqual(leer('el lunes', { hoy, elegidas: ['2027-02-04', ''] }).fechas, ['2027-02-08']);
+});

@@ -29,7 +29,12 @@ export type Lectura = {
 };
 export type Periodo = { desde: string; hasta: string };
 /** Horas de comienzo que sirven: desde `desde`, incluida, hasta `hasta`, sin incluir. */
-export type Rango = { desde: string; hasta: string };
+export type Rango = {
+  desde: string;
+  hasta: string;
+  /** Un rato de en medio que no vale: «no puedo de 10 a 12». */
+  salvo?: { desde: string; hasta: string };
+};
 /** Lo que se acaba de preguntar. Solo así se entiende un número suelto. */
 export type Espera = 'servicio' | 'dia' | 'hora' | 'datos' | 'si' | 'cambio';
 
@@ -51,6 +56,14 @@ const FRANJAS: Record<string, Rango> = {
   mediodia: { desde: '12:00', hasta: '15:30' },
   tarde: { desde: '14:00', hasta: '24:00' },
   noche: { desde: '20:00', hasta: '24:00' },
+};
+
+/** Lo que queda cuando ese rato no vale: «por la tarde no puedo». */
+const CONTRARIAS: Record<string, Rango> = {
+  manana: { desde: '14:00', hasta: '24:00' },
+  mediodia: { desde: '00:00', hasta: '24:00', salvo: { desde: '12:00', hasta: '15:30' } },
+  tarde: { desde: '00:00', hasta: '14:00' },
+  noche: { desde: '00:00', hasta: '20:00' },
 };
 
 export function normalizar(texto: string): string {
@@ -108,18 +121,25 @@ const NO_ES_DIA =
 const TRAS_HORA =
   '(?=\\s*(?:$|[^\\s\\p{L}\\p{N}]|(?:y|o|u|a|de|del|el|en|para|por|manana|hoy|pasado|esta|este|mejor|si|pero|no|gracias|vale|estaria|me|va|puede|puedo|libre|soy|con|que)\\b|lunes|martes|miercoles|jueves|viernes|sabado))';
 
+const NO_PUEDE =
+  'no (?:puedo|podre|quiero|estoy|llego|salgo|(?:me |nos )?(?:va|viene))(?: bien)?(?: (?:ir|venir|llegar|pasar(?:me)?))?';
+/** «Cámbiame del jueves al viernes» deja el segundo; sin el verbo podría ser un intervalo. */
+const PASA_DE_UNO_A_OTRO = /\b(?:cambi|muev|mover|pas[ae]|pon)\p{L}*\b/u;
+
 type Contexto = {
   hoy: string;
   espera?: Espera;
   /** El rato del que se venía hablando y los días que se acaban de proponer. */
   periodo?: Periodo;
   ofrecidas?: string[];
+  /** El día y la hora que la cita ya tiene: «de las 10 a las 12» la cambia si era a las 10. */
+  elegidas?: string[];
 };
 type Mencion = { valor: string[]; inicio: number; fin: number };
 
 export function leer(
   mensaje: string,
-  { hoy, espera, periodo: hablado, ofrecidas = [] }: Contexto,
+  { hoy, espera, periodo: hablado, ofrecidas = [], elegidas = [] }: Contexto,
 ): Lectura {
   const original = normalizar(mensaje);
   let resto = original;
@@ -145,14 +165,24 @@ export function leer(
     lectura.fechaRara ??= texto;
   };
 
+  /** La fecha que la cita ya tiene. «Mejor el martes» es el de esa semana, y «el 19», el de ese mes. */
+  const fijada = elegidas.find((una) => una.includes('-'));
+  const negadoAntes = (inicio: number, loQueNiega = NO_PUEDE) =>
+    new RegExp(`\\b${loQueNiega}\\s*$`).test(original.slice(0, inicio));
+  const negadoDespues = (fin: number) =>
+    /^,? (?:ya )?(?:(?:no (?:puedo|podre|me|nos|va|viene|quiero|estoy|llego|salgo)|imposible)\b|no(?=$|[,.;]))/.test(
+      original.slice(fin),
+    );
+
   leerTelefono();
+  leerOrdinales();
   leerFechasConNumero();
   leerHoras();
   leerFechasConNombre();
   leerPeriodos();
 
-  lectura.fechas = quedarse(original, fechas);
-  lectura.horas = quedarse(original, horas);
+  lectura.fechas = quedarse(original, fechas, elegidas);
+  lectura.horas = quedarse(original, horas, elegidas);
   const nombradas = [...fechas, ...horas].flatMap((mencion) => mencion.valor);
   const queridas = [...lectura.fechas, ...lectura.horas];
   lectura.descarta = nombradas.filter((una) => !queridas.includes(una));
@@ -179,6 +209,77 @@ export function leer(
       lectura.telefonoMal = true;
       return true;
     });
+  }
+
+  /** Los días de esa semana (0 es lunes) que hay entre dos fechas, sin los que ya han pasado. */
+  function cadaUno(dia: number, { desde, hasta }: Periodo): string[] {
+    const dias: string[] = [];
+    for (let fecha = desde; fecha <= hasta; fecha = sumarDias(fecha, 1)) {
+      if (diaSemana(fecha) === dia && fecha >= hoy) dias.push(fecha);
+    }
+    return dias;
+  }
+
+  /** El mes entero. Si no se dice el año, el primero que no haya terminado. */
+  function mesDe(mes: number, ano?: number): Periodo {
+    const [actual = 0, mesActual = 0] = hoy.split('-').map(Number);
+    const suAno = ano ?? (mes < mesActual ? actual + 1 : actual);
+    const desde = crearFecha(suAno, mes, 1) ?? hoy;
+    const siguiente = crearFecha(mes === 12 ? suAno + 1 : suAno, (mes % 12) + 1, 1) ?? hoy;
+    return { desde, hasta: sumarDias(siguiente, -1) };
+  }
+
+  /** «El primer lunes de marzo», «el último viernes del mes», «la segunda semana de abril». */
+  function leerOrdinales(): void {
+    const ORDEN = 'primer segundo tercer cuarto quinto'.split(' ');
+    const mesActual = Number(hoy.slice(5, 7));
+    const queViene = (mesActual % 12) + 1;
+    const CUAL = `(${ORDEN.join('|')}|penultimo|ultimo|[1-5](?=er|[ºo°]))(?:er|[ºo°])?`;
+    const DEL_MES = `(?:,? (?:del?|en) (?:el mes de )?${MES}(?: (?:del? )?(\\d{4}))?|( del? (?:este )?mes)( que viene| proximo| siguiente)?|( del proximo mes))?`;
+    cada(`\\b${CUAL} ${DIA}\\b${DEL_MES}`, (m) => {
+      const [, cual = '', dia = '', nombreDelMes, ano, delMes, delQueViene, delProximo] = m;
+      if (!nombreDelMes && !delMes && !delProximo) {
+        // «El primer lunes que tengáis» es el próximo. Los demás, sin el mes, no se pueden saber.
+        if (cual === 'primer') return false;
+        rara('No sé de qué mes es ese día.');
+        return true;
+      }
+      const elegir = (mes: number, suAno?: number) => {
+        const { desde, hasta } = mesDe(mes, suAno);
+        const primero = sumarDias(desde, (indiceDia(dia) - diaSemana(desde) + 7) % 7);
+        const todos = [0, 7, 14, 21, 28].map((mas) => sumarDias(primero, mas));
+        const suyos = todos.filter((fecha) => fecha <= hasta);
+        if (cual === 'ultimo') return suyos.at(-1);
+        if (cual === 'penultimo') return suyos.at(-2);
+        return suyos[/^\d/.test(cual) ? Number(cual) - 1 : ORDEN.indexOf(cual)];
+      };
+      let fecha: string | undefined;
+      if (nombreDelMes) {
+        const mes = numeroMes(nombreDelMes);
+        fecha = elegir(mes, ano ? Number(ano) : undefined);
+        if (fecha && fecha < hoy && !ano) fecha = elegir(mes, Number(hoy.slice(0, 4)) + 1);
+      } else if (delQueViene || delProximo) fecha = elegir(queViene);
+      else {
+        fecha = elegir(mesActual);
+        if (fecha && fecha < hoy) fecha = elegir(queViene);
+      }
+      if (fecha) esElDia(m, fecha);
+      else rara('Esa fecha no existe.');
+      return true;
+    });
+
+    cada(
+      `\\b(primera|segunda|tercera|cuarta|ultima) semana del? (?:${MES}\\b|(?:este )?mes( que viene)?\\b|proximo mes\\b)`,
+      (m) => {
+        const actual = /(?:del|este) mes$/.test(m[0]);
+        const { desde, hasta } = mesDe(m[2] ? numeroMes(m[2]) : actual ? mesActual : queViene);
+        const n = ['primera', 'segunda', 'tercera', 'cuarta'].indexOf(m[1] ?? '');
+        const inicio = n < 0 ? sumarDias(hasta, -6) : sumarDias(desde, n * 7);
+        const fin = sumarDias(inicio, 6);
+        if (fin < hoy) rara('Esa semana ya ha pasado.');
+        else lectura.periodo = { desde: inicio < hoy ? hoy : inicio, hasta: fin };
+      },
+    );
   }
 
   function leerFechasConNumero(): void {
@@ -232,6 +333,14 @@ export function leer(
         const fecha = crearFecha(ano, ((mes - 1) % 12) + 1, n);
         if (fecha && fecha >= hoy) posibles.push(fecha);
       }
+      // Tras proponer el 19 de marzo, o hablar de marzo, «el 19» es ese.
+      const [ano = 0, mes = 0] = (fijada ?? '').split('-').map(Number);
+      const deEseMes = fijada && crearFecha(ano, mes, n);
+      const hablada =
+        (deEseMes && deEseMes >= hoy ? deEseMes : undefined) ??
+        ofrecidas.find((fecha) => Number(fecha.slice(8)) === n) ??
+        posibles.find((fecha) => hablado && fecha >= hablado.desde && fecha <= hablado.hasta);
+      if (hablada && !dia) return esElDia(m, hablada);
       const casa = dia && posibles.find((fecha) => diaSemana(fecha) === indiceDia(dia));
       const elegida = casa || posibles[0];
       if (elegida) conDia(m, dia, elegida);
@@ -243,19 +352,35 @@ export function leer(
     cada(`\\b(?:el|al|del|dia)\\s+(?:dia\\s+)?(\\d{1,2})\\b${NO_ES_DIA}`, (m) =>
       soloDia(m, undefined, Number(m[1])),
     );
-    if (espera === 'dia') cada('^(\\d{1,2})[.!]?$', (m) => soloDia(m, undefined, Number(m[1])));
+    if (espera !== 'dia') return;
+    cada('^(\\d{1,2})[.!]?$', (m) => soloDia(m, undefined, Number(m[1])));
+    // «El tercero», de los días que se acaban de proponer.
+    cada('^(?:el|para el|mejor el) (primero|segundo|tercero|ultimo)\\b', (m) => {
+      const n = ['primero', 'segundo', 'tercero'].indexOf(m[1] ?? '');
+      const fecha = ofrecidas.at(n);
+      if (!fecha) return false;
+      esElDia(m, fecha);
+      return true;
+    });
   }
 
   function leerHoras(): void {
     /** Si dice «por la tarde» en otro punto del mensaje, también vale para la hora. */
-    const deTarde = /\b(?:por|de|a|esta) (?:la )?(?:tarde|noche)\b|\bmanana (?:tarde|noche)\b/;
-    const deManana = /\b(?:por|a|en) la manana\b/;
+    const dice = (rato: RegExp) =>
+      [...original.matchAll(rato)].some((m) => {
+        const inicio = m.index ?? 0;
+        return !negadoAntes(inicio) && !negadoDespues(inicio + m[0].length);
+      });
+    const deTarde = dice(
+      /\b(?:por|de|a|esta) (?:la )?(?:tarde|noche)\b|\bmanana (?:tarde|noche)\b/g,
+    );
+    const deManana = dice(/\b(?:por|a|en) la manana\b/g);
 
     const posibles = (h: number, minutos: number, detras?: string): string[] => {
       let tarde: boolean | undefined;
       if (detras) tarde = !['manana', 'a'].includes(detras);
-      else if (deTarde.test(original)) tarde = true;
-      else if (deManana.test(original)) tarde = false;
+      else if (deTarde) tarde = true;
+      else if (deManana) tarde = false;
       const total = h * 60 + minutos;
       let valores = [total, total + 720];
       if (h === 0 || h >= 12 || tarde === false) valores = [total];
@@ -271,23 +396,45 @@ export function leer(
       const limite = antes.match(
         /\b(?:(a partir de|despues de|desde|mas tarde de)|(hasta|antes de))(?: las?)?\s*$/,
       );
+      if (!limite) {
+        apuntar(horas, m, valores);
+        return true;
+      }
+      // «No puedo antes de las 6» y «hasta las 6 no puedo» son «a partir de las 6».
+      const corto = /^(?:antes|despues)/.test(limite[0]) ? `(?:no|${NO_PUEDE})` : NO_PUEDE;
+      const alReves =
+        negadoAntes(limite.index ?? 0, corto) || negadoDespues((m.index ?? 0) + m[0].length);
       const rango = lectura.rango ?? { desde: '00:00', hasta: '24:00' };
-      if (limite?.[1]) lectura.rango = { ...rango, desde: elegida };
-      else if (limite?.[2]) lectura.rango = { ...rango, hasta: elegida };
-      else apuntar(horas, m, valores);
+      if (Boolean(limite[1]) !== alReves) lectura.rango = { ...rango, desde: elegida };
+      else {
+        // Nadie pide acabar antes de las 8 de la mañana: «antes de las 8» habla de la noche.
+        const hasta = valores.find((hora) => hora > '08:00') ?? elegida;
+        lectura.rango = { ...rango, hasta };
+      }
       return true;
     };
 
     const CIFRAS = '(\\d{1,2})(?::(\\d{2}))?';
     cada(
-      `\\b(?:de|entre)\\s+(?:las\\s+)?${CIFRAS}\\s+(?:a|y)\\s+(?:las\\s+)?${CIFRAS}\\b(?!\\s*(?:min|euro|€|dia))`,
-      (m) => {
+      `\\b(?:de|entre)\\s+(?:las\\s+)?${CIFRAS}\\s+(a|y)\\s+(?:las\\s+)?${CIFRAS}\\b(?!\\s*(?:min|euro|€|dia))`,
+      (m, antes) => {
         const limite = (h: string | undefined, minutos: string | undefined) =>
           Number(h) < 24 ? deDia(posibles(Number(h), Number(minutos ?? 0))) : undefined;
         const desde = limite(m[1], m[2]);
-        const hasta = limite(m[3], m[4]);
-        if (!desde || !hasta || desde >= hasta) return false;
-        lectura.rango = { desde, hasta };
+        const hasta = limite(m[4], m[5]);
+        if (!desde || !hasta) return false;
+        // «Cámbiame de las 10 a las 12» no es un rato: es la hora nueva.
+        const deUnaAOtra = PASA_DE_UNO_A_OTRO.test(antes) || elegidas.includes(desde);
+        if (m[3] === 'a' && deUnaAOtra) {
+          apuntar(horas, m, posibles(Number(m[4]), Number(m[5] ?? 0)));
+          return true;
+        }
+        if (desde >= hasta) return false;
+        const fin = (m.index ?? 0) + m[0].length;
+        lectura.rango =
+          negadoAntes(m.index ?? 0) || negadoDespues(fin)
+            ? { desde: '00:00', hasta: '24:00', salvo: { desde, hasta } }
+            : { desde, hasta };
         return true;
       },
     );
@@ -327,25 +474,47 @@ export function leer(
 
   function leerFechasConNombre(): void {
     // «Mañana» es un día y «por la mañana» un rato: el rato se tacha antes.
-    const franja = (cual: string | undefined) => {
-      lectura.rango ??= FRANJAS[cual ?? ''];
+    const UN_DIA = `(?:${DIA}|hoy|manana|\\d{1,2})`;
+    const franja = (m: RegExpMatchArray, cual: string | undefined, delDia = false) => {
+      if (!cual) return;
+      const inicio = m.index ?? 0;
+      const conSuDia = delDia || new RegExp(`${UN_DIA},?\\s*$`).test(original.slice(0, inicio));
+      const niega =
+        negadoAntes(inicio) ||
+        negadoAntes(inicio, `${NO_PUEDE} (?:(?:el|este) )?${UN_DIA}`) ||
+        negadoDespues(inicio + m[0].length);
+      // «El jueves por la tarde no puedo» descarta el jueves: de los demás días no dice nada.
+      if (niega && conSuDia) return;
+      const rato = (niega ? CONTRARIAS : FRANJAS)[cual];
+      const ya = lectura.rango;
+      if (!rato || !ya) {
+        lectura.rango = rato;
+        return;
+      }
+      // «Por la mañana, a partir de las 11» son los dos límites a la vez.
+      const [, desde = ''] = [ya.desde, rato.desde].sort();
+      const [hasta = ''] = [ya.hasta, rato.hasta].sort();
+      if (desde < hasta) lectura.rango = { ...rato, ...ya, desde, hasta };
     };
     cada('\\bpasado manana\\b', (m) => esElDia(m, sumarDias(hoy, 2)));
     cada('\\besta (manana|tarde|noche)\\b', (m) => {
-      franja(m[1]);
+      franja(m, m[1], true);
       esElDia(m, hoy);
     });
     cada('\\b(primera|ultima) hora(?: de la (manana|tarde))?\\b', (m) => {
       lectura.elige = m[1] === 'primera' ? 'primera' : 'ultima';
-      franja(m[2]);
+      franja(m, m[2]);
     });
-    cada('\\b(?:(?:por|de|a|en) )?(?:las?|una|de) (manana|tarde|noche)s?\\b', (m) => franja(m[1]));
+    cada('\\b(?:(?:por|de|a|en) )?(?:las?|una|de) (manana|tarde|noche)s?\\b', (m) =>
+      franja(m, m[1]),
+    );
+    if (espera === 'hora') cada('^(tarde|noche)[.!]?$', (m) => franja(m, m[1]));
     cada('\\bmanana (tarde|noche)\\b', (m) => {
-      franja(m[1]);
+      franja(m, m[1], true);
       esElDia(m, sumarDias(hoy, 1));
     });
-    cada('\\b(?:al? )?mediodia\\b', () => franja('mediodia'));
-    cada('\\bdespues de comer\\b', () => franja('tarde'));
+    cada('\\b(?:al? )?mediodia\\b', (m) => franja(m, 'mediodia'));
+    cada('\\bdespues de comer\\b', (m) => franja(m, 'tarde'));
     cada('\\bhoy\\b', (m) => esElDia(m, hoy));
     cada('\\bmanana\\b', (m) => esElDia(m, sumarDias(hoy, 1)));
 
@@ -357,13 +526,37 @@ export function leer(
     cada(`\\b${SEMANA}\\b`, () => {
       lectura.periodo = { desde: lunes, hasta: sumarDias(lunes, 6) };
     });
+    const periodo = ({ desde, hasta }: Periodo) => {
+      lectura.periodo ??= { desde: desde < hoy ? hoy : desde, hasta };
+    };
+    cada('\\b(?:mes que viene|proximo mes)\\b', () =>
+      periodo(mesDe((Number(hoy.slice(5, 7)) % 12) + 1)),
+    );
+    cada(`\\b(principios|mediados|finales) de ${MES}\\b`, (m) => {
+      const { desde, hasta } = mesDe(numeroMes(m[2] ?? ''));
+      if (m[1] === 'principios') periodo({ desde, hasta: sumarDias(desde, 9) });
+      else if (m[1] === 'mediados')
+        periodo({ desde: sumarDias(desde, 10), hasta: sumarDias(desde, 19) });
+      else periodo({ desde: sumarDias(desde, 20), hasta });
+    });
+    cada(`(?:(?<=\\b${DIA} )de|\\ben) ${MES}\\b`, (m) => periodo(mesDe(numeroMes(m[2] ?? ''))));
     // Si se hablaba de la semana que viene, «el martes» es el de esa semana.
-    const desde = lectura.periodo?.desde ?? hablado?.desde ?? hoy;
+    const desde = hablado?.desde ?? hoy;
     const origen = desde > hoy ? sumarDias(desde, -1) : hoy;
     // «Los lunes» es una costumbre, no un día. «El lunes», dicho en lunes, es el siguiente.
     cada(`(?<!\\blos )\\b${DIA}\\b`, (m) => {
+      // «Un lunes de marzo» son todos los de marzo: habrá que preguntar cuál.
+      if (lectura.periodo) {
+        const suyos = cadaUno(indiceDia(m[1] ?? ''), lectura.periodo);
+        if (suyos.length) apuntar(fechas, m, suyos);
+        else rara('Ese día ya ha pasado.');
+        return;
+      }
       const ofrecida = ofrecidas.find((fecha) => diaSemana(fecha) === indiceDia(m[1] ?? ''));
       if (ofrecida) return esElDia(m, ofrecida);
+      const deEsaSemana = fijada && sumarDias(fijada, indiceDia(m[1] ?? '') - diaSemana(fijada));
+      const este = /\beste $/.test(original.slice(0, m.index));
+      if (deEsaSemana && deEsaSemana > hoy && !este) return esElDia(m, deEsaSemana);
       const faltan = (indiceDia(m[1] ?? '') - diaSemana(origen) + 7) % 7 || 7;
       esElDia(m, sumarDias(origen, faltan));
     });
@@ -374,19 +567,12 @@ export function leer(
     const periodo = (desde: string, hasta: string) => {
       lectura.periodo ??= { desde: desde < hoy ? hoy : desde, hasta };
     };
-    const mesEntero = (mes: number) => {
-      const [ano = 0, actual = 0] = hoy.split('-').map(Number);
-      const suAno = mes < actual ? ano + 1 : ano;
-      const primero = crearFecha(suAno, mes, 1) ?? hoy;
-      const siguiente = crearFecha(mes === 12 ? suAno + 1 : suAno, (mes % 12) + 1, 1) ?? hoy;
-      periodo(primero, sumarDias(siguiente, -1));
-    };
     cada('\\besta semana\\b', () => periodo(hoy, domingo));
     cada('\\b(?:fin de semana|finde)\\b', () => periodo(sumarDias(domingo, -1), domingo));
-    cada('\\bmes que viene\\b', () => mesEntero((Number(hoy.slice(5, 7)) % 12) + 1));
-    cada(`\\b(?:en|para|(?:principios|mediados|finales) de) ${MES}\\b`, (m) =>
-      mesEntero(numeroMes(m[1] ?? '')),
-    );
+    cada(`(?:\\bpara|^(?:en|de|el mes de)) ${MES}\\b`, (m) => {
+      const { desde, hasta } = mesDe(numeroMes(m[1] ?? ''));
+      periodo(desde, hasta);
+    });
     cada(
       '\\b(?:cuanto antes|lo antes posible|primer hueco|cualquier dia|cuando (?:podais|pueda|puedan|tengais|tengan|sea|haya))\\b',
       () => periodo(hoy, sumarDias(hoy, 60)),
@@ -401,7 +587,7 @@ export function leer(
 }
 
 /** Descarta lo que se nombra para decir que no: «el lunes no puedo», «en vez del martes». */
-function quedarse(texto: string, menciones: Mencion[]): string[] {
+function quedarse(texto: string, menciones: Mencion[], elegidas: string[]): string[] {
   const queridas = menciones
     .sort((a, b) => a.inicio - b.inicio)
     .filter(({ inicio, fin }) => {
@@ -409,16 +595,29 @@ function quedarse(texto: string, menciones: Mencion[]): string[] {
         /^(?: (?:por|a|de) [^,.;]{0,18})?,? (?:ya )?(?:no (?:puedo|podre|me|nos|va|viene|quiero|estoy)\b|no(?=$|[,.;])|imposible)/;
       const negadoAntes =
         /\b(?:en vez del?|en lugar del?|no (?:puedo|podre|quiero|me va(?: bien)?|me viene(?: bien)?)|menos|excepto)(?: (?:a|para|por))?(?: (?:el|la|las|los))?\s*$/;
-      return !negadoDespues.test(texto.slice(fin)) && !negadoAntes.test(texto.slice(0, inicio));
+      // «El jueves no puedo antes de las 6» no descarta el jueves, sino esas horas.
+      const niegaOtraCosa =
+        /^,?[^,.;]*?\bno (?:[^\s,.;]+ ){1,4}?(?:antes de|despues de|hasta|a partir de|desde las|entre|(?:por|de) la (?:manana|tarde|noche)|de (?:las )?\d|a las?) /;
+      const detras = `${texto.slice(fin)} `;
+      const niega = negadoDespues.test(texto.slice(fin)) && !niegaOtraCosa.test(detras);
+      return !niega && !negadoAntes.test(texto.slice(0, inicio));
     });
-  const elegidas = queridas.filter((mencion, i) => {
+  const definitivas = queridas.filter((mencion, i) => {
     // «El martes, no, mejor el jueves»; «cambia el lunes por el martes».
     const siguiente = queridas[i + 1];
     if (!siguiente) return true;
     const entre = texto.slice(mencion.fin, siguiente.inicio);
+    // «Cámbiala del jueves al viernes». La mención de un día con número ya incluye el «al».
+    const antes = texto.slice(0, mencion.inicio);
+    const hacia = `${entre}${texto.slice(siguiente.inicio).match(/^al /)?.[0] ?? ''}`;
+    const cambia =
+      PASA_DE_UNO_A_OTRO.test(antes) ||
+      (/\bdel?(?: las?)? $/.test(antes) && mencion.valor.some((una) => elegidas.includes(una)));
+    if (cambia && /^(?:(?!\b[yo]\b)[^,.;])* (?:al|a|para)(?: (?:el|las?))? $/.test(hacia))
+      return false;
     return !/\b(?:mejor|sino|perdon|digo|al final|no)\b|^ por (?:el|las?)? ?$/.test(entre);
   });
-  return [...new Set(elegidas.flatMap((mencion) => mencion.valor))];
+  return [...new Set(definitivas.flatMap((mencion) => mencion.valor))];
 }
 
 const SI_CLARO =
