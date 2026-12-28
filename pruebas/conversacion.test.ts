@@ -298,6 +298,10 @@ test('pedir cita junto a una pregunta no se queda solo en la pregunta', () => {
   });
   assert.match(respuesta, /35.*jueves 4 de febrero.*¿A qué hora/s);
   assert.match(di('perfecto, gracias', { claves: ['despedida'] }), /aún no está reservada/);
+  const soloReserva = empezar().di('La puesta a punto al jueves, ¿cuánto es?', {
+    servicio: 'puesta-a-punto',
+  });
+  assert.match(soloReserva, /35.*jueves 4 de febrero/s);
 });
 
 test('con otra ficha cambian servicios, horario y trato', () => {
@@ -316,7 +320,7 @@ test('con otra ficha cambian servicios, horario y trato', () => {
       servicio: 'Corte de pelo',
       nombre: 'Rosa Mar',
       telefono: '600000002',
-      fecha: '2027-02-03',
+      fecha: '2027-02-10',
       hora: '20:00',
     },
   ]);
@@ -352,4 +356,70 @@ test('el modelo recibe la situación sin datos personales', () => {
   di('quiero cita para un pinchazo mañana a las 10', { servicio: 'pinchazo' });
   assert.match(conversaciones.contexto('s').situacion, /Arreglo de pinchazo.*su nombre/);
   assert.deepEqual(conversaciones.contexto('otra').historial, []);
+});
+
+test('un nombre se completa o se corrige, pero una pregunta no es un nombre', () => {
+  const { di } = empezar();
+  di('pinchazo mañana a las 10 para mi hijo Leo', { servicio: 'pinchazo', nombre: 'Leo' });
+  assert.match(di('Leo Marín, 600 000 005', { nombre: 'Leo Marín' }), /Nombre: Leo Marín/);
+  const otra = empezar();
+  otra.di('pinchazo mañana a las 10, 600 000 001', { servicio: 'pinchazo' });
+  assert.match(otra.di('¿a nombre de quién está?'), /¿A qué nombre la pongo\?/);
+  assert.match(
+    otra.di('ponla a nombre de mi mujer, Lucía Vega', { nombre: 'Lucía Vega' }),
+    /Lucía/,
+  );
+});
+
+test('un día de la lista que se acaba de proponer es el de la lista', () => {
+  const { di } = empezar();
+  const oferta = di('puesta a punto el martes 9 o el miércoles 10', { servicio: 'puesta-a-punto' });
+  assert.match(oferta, /Martes 9 de febrero.*Miércoles 10 de febrero/s);
+  assert.doesNotMatch(oferta, /Jueves/);
+  assert.match(di('el miércoles'), /miércoles 10 de febrero/);
+});
+
+test('«la primera que tengas» elige el primer hueco libre, también al preguntar el día', () => {
+  const { di } = empezar();
+  di('quiero un pinchazo cuanto antes', { servicio: 'pinchazo' });
+  assert.match(di('la primera que tengas'), /lunes 1 de febrero a las 12:15/);
+});
+
+test('si la hora de la tarde está cogida, sigue ofreciendo la tarde', () => {
+  const { di, ocupar } = empezar();
+  ocupar('17:00');
+  di('pinchazo mañana por la tarde', { servicio: 'pinchazo' });
+  assert.match(di('a las 5'), /ocupada/);
+  assert.doesNotMatch(di('no sé, ¿qué más hay?'), /\b(09|1[0-3]):\d\d/);
+});
+
+test('si duda entre dos horas, las recuerda hasta que elige', () => {
+  const { di } = empezar();
+  assert.match(
+    di('pinchazo mañana a las 10 o a las 12', { servicio: 'pinchazo' }),
+    /10:00 y 12:00. ¿Cuál/,
+  );
+  assert.match(di('Ana Ruiz, 600 000 001', { nombre: 'Ana Ruiz' }), /10:00 y 12:00. ¿Cuál/);
+  assert.match(di('a las 12'), /12:00.*¿La reservo\?/s);
+});
+
+test('si el modelo no ve el servicio que se nombra al preguntarlo, se reconoce por su nombre', () => {
+  const { di } = empezar();
+  di('quiero cita');
+  assert.match(di('son tres pinchazos, el martes'), /Arreglo de pinchazo, el martes 2/);
+});
+
+test('si el modelo se deja el apellido, vale lo que escribió el cliente', () => {
+  for (const mensaje of [
+    'Blas Oro 600000001',
+    'de Blas Oro, 600000001',
+    'Soy Blas Oro, 600 000 001',
+  ]) {
+    const { di } = empezar();
+    di('pinchazo mañana a las 10', { servicio: 'pinchazo' });
+    assert.match(di(mensaje, { nombre: 'Blas' }), /Nombre: Blas Oro\n/, mensaje);
+  }
+  const { di } = empezar();
+  di('pinchazo mañana a las 10', { servicio: 'pinchazo' });
+  assert.match(di('no me acuerdo'), /¿A qué nombre/);
 });

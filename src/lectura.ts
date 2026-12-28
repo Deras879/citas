@@ -19,6 +19,8 @@ export type Lectura = {
   rango?: Rango;
   /** «A primera hora», «la que sea». */
   elige?: 'primera' | 'ultima';
+  /** «La primera que tengas», cuando lo que se preguntaba era el día. */
+  cualquierDia?: boolean;
   telefono?: string;
   /** Parece un teléfono, pero le faltan o le sobran cifras. */
   telefonoMal: boolean;
@@ -106,11 +108,18 @@ const NO_ES_DIA =
 const TRAS_HORA =
   '(?=\\s*(?:$|[^\\s\\p{L}\\p{N}]|(?:y|o|u|a|de|del|el|en|para|por|manana|hoy|pasado|esta|este|mejor|si|pero|no|gracias|vale|estaria|me|va|puede|puedo|libre|soy|con|que)\\b|lunes|martes|miercoles|jueves|viernes|sabado))';
 
+type Contexto = {
+  hoy: string;
+  espera?: Espera;
+  /** El rato del que se venía hablando y los días que se acaban de proponer. */
+  periodo?: Periodo;
+  ofrecidas?: string[];
+};
 type Mencion = { valor: string[]; inicio: number; fin: number };
 
 export function leer(
   mensaje: string,
-  { hoy, espera, periodo: hablado }: { hoy: string; espera?: Espera; periodo?: Periodo },
+  { hoy, espera, periodo: hablado, ofrecidas = [] }: Contexto,
 ): Lectura {
   const original = normalizar(mensaje);
   let resto = original;
@@ -353,6 +362,8 @@ export function leer(
     const origen = desde > hoy ? sumarDias(desde, -1) : hoy;
     // «Los lunes» es una costumbre, no un día. «El lunes», dicho en lunes, es el siguiente.
     cada(`(?<!\\blos )\\b${DIA}\\b`, (m) => {
+      const ofrecida = ofrecidas.find((fecha) => diaSemana(fecha) === indiceDia(m[1] ?? ''));
+      if (ofrecida) return esElDia(m, ofrecida);
       const faltan = (indiceDia(m[1] ?? '') - diaSemana(origen) + 7) % 7 || 7;
       esElDia(m, sumarDias(origen, faltan));
     });
@@ -380,8 +391,9 @@ export function leer(
       '\\b(?:cuanto antes|lo antes posible|primer hueco|cualquier dia|cuando (?:podais|pueda|puedan|tengais|tengan|sea|haya))\\b',
       () => periodo(hoy, sumarDias(hoy, 60)),
     );
-    if (espera === 'hora') {
+    if (espera === 'hora' || espera === 'dia') {
       cada('\\b(?:me da igual|cualquiera|la que sea|a cualquier hora|la primera)\\b', () => {
+        if (espera === 'dia') lectura.cualquierDia = true;
         lectura.elige = 'primera';
       });
     }
@@ -410,9 +422,9 @@ function quedarse(texto: string, menciones: Mencion[]): string[] {
 }
 
 const SI_CLARO =
-  /\b(?:si|sip|vale|ok|okey|okay|oki|perfecto|correcto|exacto|confirm(?:o|ado|ada|a|ar|amos|ala|alo)|adelante|claro|dale|venga|genial|estupendo|hazlo|reserva(?:la|lo|mela|melo|r|rla)?|apunta(?:la|lo|mela|melo)|de acuerdo|eso es|por supuesto|esta bien|todo bien|me parece bien|asi es)\b|👍/;
+  /\b(?:si|sip|vale|ok|okey|okay|oki|perfecto|correcto|exacto|confirm(?:o|ado|ada|a|ar|amos|ala|alo)|adelante|claro|dale|venga|genial|estupendo|hazlo|reserva(?:la|lo|mela|melo|r|rla)?|apunta(?:la|lo|mela|melo)|de acuerdo|eso es|por supuesto|esta bien|todo bien|me parece bien|asi es)\b|^(?:muy )?bien\b|👍/;
 const ACOMPANAN = new Set(
-  'si sip vale ok okey okay oki perfecto correcto exacto confirmo confirmado confirmada confirma confirmar confirmamos confirmala confirmalo adelante claro dale venga genial estupendo hazlo reserva reservala reservalo reservamela reservamelo reservar reservarla apuntala apuntalo apuntamela apuntamelo de acuerdo eso es por supuesto esta bien todo me parece asi favor porfa porfavor gracias muchas mil la lo pues bueno muy que ya mismo ahi nos vemos entonces va viene tal cual cita quiero hola buenas senor senora los datos son correctos estan'.split(
+  'si sip ahora vale ok okey okay oki perfecto correcto exacto confirmo confirmado confirmada confirma confirmar confirmamos confirmala confirmalo adelante claro dale venga genial estupendo hazlo reserva reservala reservalo reservamela reservamelo reservar reservarla apuntala apuntalo apuntamela apuntamelo de acuerdo eso es por supuesto esta bien todo me parece asi favor porfa porfavor gracias muchas mil la lo pues bueno muy que ya mismo ahi nos vemos entonces va viene tal cual cita quiero hola buenas senor senora los datos son correctos estan'.split(
     ' ',
   ),
 );
