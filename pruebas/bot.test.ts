@@ -13,7 +13,9 @@ import { crearTemas } from '../src/temas.ts';
 import { abrirModeloFalso, type ModeloFalso } from './modelo-falso.ts';
 
 const ficha = leerFicha(FICHA);
-const texto = (clave: string) => crearTemas(ficha).find((tema) => tema.clave === clave)?.texto;
+const tema = (clave: string) => crearTemas(ficha).find((uno) => uno.clave === clave);
+const texto = (clave: string) => tema(clave)?.texto;
+const conNota = (clave: string) => `${texto(clave)}\n\n${tema(clave)?.nota}`;
 let falso: ModeloFalso;
 let bot: Bot;
 
@@ -45,7 +47,7 @@ test('un mensaje pasa por n8n, lo clasifica el modelo y vuelve con los datos de 
   const antes = falso.peticiones.length;
   const { estado, respuesta } = await enviar('¿Quiénes sois?');
   assert.equal(estado, 200);
-  assert.equal(respuesta, texto('quienes_somos'));
+  assert.equal(respuesta, conNota('quienes_somos'));
 
   assert.equal(falso.peticiones.length, antes + 1);
   const recibido = falso.peticiones.at(-1);
@@ -57,18 +59,34 @@ test('un mensaje pasa por n8n, lo clasifica el modelo y vuelve con los datos de 
 test('contesta cada cosa que se pregunta, sin saludar de más', async () => {
   const { respuesta } = await enviar('¿Arregláis patinetes y a qué hora abrís?');
   assert.equal(respuesta, `${texto('horario')}\n\n${texto('sin_dato')}`);
-  assert.equal((await enviar('Hola, ¿dónde estáis?')).respuesta, texto('direccion'));
+  assert.equal((await enviar('Hola, ¿dónde estáis?')).respuesta, conNota('direccion'));
   assert.equal((await enviar('hola')).respuesta, texto('saludo'));
 });
 
-test('con cada servicio avisa, una sola vez, de que otro distinto no le consta', async () => {
+test('avisa, una sola vez, de que lo que no aparece no le consta', async () => {
   const { respuesta } = await enviar('¿Cuánto cuestan los frenos y un pinchazo?');
-  const { nota } = crearTemas(ficha).find((tema) => tema.clave === 'servicio_frenos') ?? {};
-  assert.match(nota ?? '', /no me consta que lo hagamos/);
+  const nota = tema('servicio_frenos')?.nota;
+  assert.match(nota ?? '', /no tengo ese dato/);
   assert.equal(
     respuesta,
     [texto('servicio_pinchazo'), texto('servicio_frenos'), nota].join('\n\n'),
   );
+});
+
+test('si el modelo toma el aparcamiento por la dirección, el cliente sabe que no consta', async () => {
+  const { respuesta } = await enviar('¿Se puede aparcar?');
+  assert.match(respuesta ?? '', /no tengo ese dato/);
+  assert.ok(respuesta?.includes(ficha.contacto.telefono));
+});
+
+test('tras hablar de una cita, nada de lo que diga el bot suena a que está hecha', async () => {
+  for (const mensaje of ['¿Ya está?', 'Vale, cancelada entonces', '¿Tenéis parking?']) {
+    const sesion = `cita: ${mensaje}`;
+    await enviar('Resérvame mañana a las 10', sesion);
+    const { respuesta } = await enviar(mensaje, sesion);
+    assert.match(respuesta ?? '', /no he apuntado, cambiado ni cancelado nada/, mensaje);
+  }
+  assert.equal((await enviar('¿Ya está?', 'sin cita')).respuesta, texto('saludo'));
 });
 
 test('una clave que no existe no llega al cliente', async () => {

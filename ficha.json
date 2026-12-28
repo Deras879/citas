@@ -2,6 +2,7 @@
   "nombre": "Taller Piñón Libre",
   "actividad": "un taller de bicicletas",
   "presentacion": "Reparamos y ponemos a punto bicicletas de paseo, de montaña y de carretera.",
+  "soloPara": "bicicletas de paseo, de montaña y de carretera",
   "direccion": {
     "calle": "Calle del Pedal, 14",
     "codigoPostal": "00014",

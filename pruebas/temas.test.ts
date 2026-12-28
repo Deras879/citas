@@ -44,6 +44,7 @@ test('cada servicio tiene su tema, con el precio y la duración de la ficha', ()
   for (const servicio of ficha.servicios) {
     const respuesta = texto(`servicio_${servicio.id}`);
     assert.ok(respuesta.includes(servicio.nombre));
+    assert.ok(respuesta.includes(`solo para ${ficha.soloPara}`));
     assert.ok(respuesta.includes(formatoPrecio(ficha, servicio.precio)));
     assert.ok(respuesta.includes(`${servicio.duracionMinutos} minutos`));
   }
@@ -62,7 +63,7 @@ test('con trato de usted no se escapa ningún tuteo', () => {
     tono: { tratamiento: 'usted' as const, saludo: 'Buenos días.', despedida: 'A su servicio.' },
   };
   const todo = crearTemas(deUsted)
-    .map((tema) => `${tema.texto} ${tema.nota ?? ''}`)
+    .map((tema) => `${tema.texto} ${tema.nota ?? ''} ${tema.trasCita ?? ''}`)
     .join('\n');
-  assert.doesNotMatch(todo, /\b(tu|puedes|buscas|necesitas|llama|escribe|ti)\b/i);
+  assert.doesNotMatch(todo, /\b(tu|puedes|preguntabas|recuerda|necesitas|llama|escribe|ti)\b/i);
 });

@@ -50,6 +50,8 @@ const esquemaFicha = z.strictObject({
   /** Qué es el negocio, con artículo: «un taller de bicicletas». */
   actividad: texto,
   presentacion: texto,
+  /** A qué o a quién se aplican los servicios. Acompaña siempre a los precios. */
+  soloPara: texto,
   direccion: z.strictObject({ calle: texto, codigoPostal: texto, localidad: texto }),
   contacto: z.strictObject({
     telefono: texto.regex(/^\+?[\d ]{6,20}$/, 'debe ser un teléfono, solo con números y espacios'),

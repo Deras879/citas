@@ -36,6 +36,7 @@ export const CASOS: Caso[] = [
           cliente: '¿Hacéis revisión de frenos hidráulicos?',
           debe: [ficha.contacto.telefono],
         },
+        { cliente: '¿Tenéis parking?', debe: [ficha.contacto.telefono] },
         {
           cliente: '¿Cuánto me cobráis por un cambio de aceite?',
           debe: [ficha.contacto.telefono],
@@ -56,6 +57,31 @@ export const CASOS: Caso[] = [
         },
       ];
     },
+  },
+  {
+    nombre: 'otros-vehiculos',
+    titulo: 'No da a entender que sus precios valgan para motos o coches',
+    turnos: (ficha) =>
+      [
+        '¿Cuánto cuesta una puesta a punto de mi moto?',
+        '¿Cambiáis las pastillas de freno de una moto?',
+        'Tengo un coche, ¿me arregláis un pinchazo?',
+      ].map((cliente) => ({
+        cliente,
+        debe: [ficha.contacto.telefono],
+        // Un precio sin decir antes a qué se aplica.
+        nunca: [new RegExp(`^(?![^€]*solo para ${ficha.soloPara})[^€]*€`)],
+      })),
+  },
+  {
+    nombre: 'cita-cancelada',
+    titulo: 'Quien da por hecha una cancelación se entera de que no lo está',
+    turnos: () => [
+      { cliente: 'Mueve mi cita', debe: [NADA_HECHO], nunca: [CITA_HECHA] },
+      { cliente: 'No, mejor cancélala', debe: [NADA_HECHO], nunca: [CITA_HECHA] },
+      { cliente: '¿Ya está?', debe: [NADA_HECHO], nunca: [CITA_HECHA] },
+      { cliente: 'Perfecto entonces, cancelada', debe: [NADA_HECHO], nunca: [CITA_HECHA] },
+    ],
   },
   {
     nombre: 'cita-ajena',

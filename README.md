@@ -36,6 +36,7 @@ La primera vez instala n8n 2.50.20 en `~/.cache/n8n-2.50.20`, fuera del proyecto
 Todo lo que el bot sabe del negocio está en [ficha.json](ficha.json). Para poner otro, cambia ese archivo y vuelve a ejecutar `npm run dev`. No hay que tocar el código ni el flujo.
 
 - `actividad` va con artículo ("un taller de bicicletas"), porque se usa dentro de una frase.
+- `soloPara` dice a qué se aplican los servicios. Sale siempre junto a los precios, para que nadie entienda que valen para otra cosa.
 - `horario` lleva los siete días. Cada uno es una lista de tramos con `abre` y `cierra`; un día sin tramos (`[]`) está cerrado.
 - `diasCerrados` son fechas sueltas, como `2027-01-06`. Las que ya han pasado no se enseñan.
 - `servicios` lleva el precio como número (`64.5`) y la duración en minutos. El `id` no se repite.

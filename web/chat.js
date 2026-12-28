@@ -33,8 +33,10 @@ function mostrarEspera() {
   const texto = document.createElement('span');
   texto.textContent = 'Un momento…';
   burbuja.append(rueda, texto);
+  mirar(burbuja);
   const reloj = setTimeout(() => {
     texto.textContent = 'Está tardando más de lo normal. Sigo en ello…';
+    mirar(burbuja);
   }, ESPERA_LARGA_MS);
   return () => {
     clearTimeout(reloj);
