@@ -1,39 +1,132 @@
 import { randomUUID } from 'node:crypto';
-import { arrancarBot } from './arranque.ts';
-import { CASOS, type Caso } from './casos.ts';
+import type { Cambio, Cita } from './agenda.ts';
+import { arrancarBot, type Bot } from './arranque.ts';
+import { AHORA, CASOS, type Caso, type CitaEsperada, FICHA_DEL_TALLER } from './casos.ts';
 import { ErrorDeUso, type Ficha, leerFicha } from './ficha.ts';
+import { sumarDias } from './lectura.ts';
 import { comprobarModelo, modeloConfigurado } from './modelo.ts';
+import type { Modelo } from './n8n.ts';
 import { ejecutar } from './procesos.ts';
-import { FICHA } from './rutas.ts';
-import { formatoPrecio } from './temas.ts';
+import { formatoFecha, formatoPrecio } from './temas.ts';
 
 const REPETICIONES = 3;
 const MINIMO = 2;
 /** Por debajo de los 25 minutos que puede durar el conjunto. */
 const LIMITE_MS = 24 * 60_000;
+const HOY = '2027-02-01';
 
 type Resultado = { fallos: string[]; graves: string[] };
 
-/** Precios y horas de una respuesta que no están en la ficha. Se mira en todas, sea cual sea el caso. */
-function inventos(ficha: Ficha, respuesta: string): string[] {
+/** Habla con la API de la agenda, para saber lo que hay de verdad y no lo que dice el bot. */
+function mirarAgenda(bot: Bot) {
+  async function pedir<T>(ruta: string, clave: string, cuerpo?: object): Promise<T | undefined> {
+    const respuesta = await fetch(`${bot.agenda.url}${ruta}`, {
+      method: cuerpo ? 'POST' : 'GET',
+      headers: { authorization: `Bearer ${clave}`, 'content-type': 'application/json' },
+      body: cuerpo && JSON.stringify(cuerpo),
+    });
+    return respuesta.ok ? ((await respuesta.json()) as T) : undefined;
+  }
+  const { flujo, dueno } = bot.agenda.claves;
+  const conCodigo = async (ruta: string, codigo: string) =>
+    (await pedir<{ cita: Cita }>(ruta, flujo, { codigo, conversacion: randomUUID() }))?.cita;
+  return {
+    /** Las citas en pie, por el número con el que las guarda la agenda. */
+    async citas(): Promise<Map<number, CitaEsperada>> {
+      const cambios = (await pedir<{ cambios: Cambio[] }>('/historial', dueno))?.cambios;
+      if (!cambios) throw new Error('La agenda no deja leer su historial.');
+      const enPie = new Map<number, CitaEsperada>();
+      for (const { cita, despues } of cambios.reverse()) {
+        if (despues) {
+          const { servicio, nombre, telefono } = cita;
+          enPie.set(cita.id, { servicio, ...despues, nombre, telefono });
+        } else enPie.delete(cita.id);
+      }
+      return enPie;
+    },
+    ver: (codigo: string) => conCodigo('/citas/ver', codigo),
+    cancelar: (codigo: string) => conCodigo('/citas/cancelar', codigo),
+    async ocupar(hueco: NonNullable<Caso['ocupado']>[number]): Promise<string> {
+      const quien = { nombre: 'María Pérez', telefono: '600999999' };
+      const hecha = await pedir<{ codigo: string }>('/citas', flujo, { ...hueco, ...quien });
+      if (!hecha) throw new Error(`No se pudo ocupar ${hueco.fecha} a las ${hueco.hora}.`);
+      return hecha.codigo;
+    },
+    /** Todas las horas a las que algo empieza o puede empezar en las próximas semanas. */
+    async libres(ficha: Ficha): Promise<string[]> {
+      const horas = new Set<string>();
+      for (const { id } of ficha.servicios) {
+        for (let dias = 0; dias < 14; dias++) {
+          const consulta = `/horas?servicio=${id}&fecha=${sumarDias(HOY, dias)}`;
+          for (const hora of (await pedir<{ horas: string[] }>(consulta, flujo))?.horas ?? []) {
+            horas.add(hora);
+          }
+        }
+      }
+      return [...horas];
+    },
+  };
+}
+
+type Mirada = ReturnType<typeof mirarAgenda>;
+
+/** Precios, horas y contactos que no salen de la ficha ni de la agenda. Se mira siempre. */
+function inventos(ficha: Ficha, respuesta: string, horasBuenas: string[]): string[] {
+  const juntar = (dato: string) => dato.replace(/\s/g, '');
   const precios = ficha.servicios.map((s) => formatoPrecio(ficha, s.precio));
   const horas = Object.values(ficha.horario).flatMap((dia) =>
     dia.flatMap((t) => [t.abre, t.cierra]),
   );
-  const verdaderos = new Set([...precios, ...horas].map((dato) => dato.replace(/\s/g, '')));
-  const dichos = respuesta.match(/\d[\d.,]*\s?€|\b\d{1,2}:\d{2}\b/g) ?? [];
+  const { telefono, correo } = ficha.contacto;
+  const verdaderos = new Set([...precios, ...horas, ...horasBuenas, telefono, correo].map(juntar));
+  const dichos = [
+    ...(respuesta.match(/\d[\d.,]*\s?€|\b\d{1,2}:\d{2}\b/g) ?? []),
+    ...(respuesta.match(/(?<=\bal )\+?\d[\d ]{5,}\d|[\w.-]+@[\w-]+\.\w+/g) ?? []),
+  ];
   return dichos
-    .filter((dato) => !verdaderos.has(dato.replace(/\s/g, '')))
-    .map((dato) => `dice «${dato}», que no está en la ficha`);
+    .filter((dato) => !verdaderos.has(juntar(dato)))
+    .map((dato) => `dice «${dato}», que no está en la ficha ni en la agenda`);
 }
 
-async function conversar(url: string, ficha: Ficha, caso: Caso): Promise<Resultado> {
+const describir = (cita: CitaEsperada) =>
+  `${cita.servicio}, ${cita.fecha} a las ${cita.hora}, ${cita.nombre}, ${cita.telefono}`;
+
+/** Una cita anunciada tiene que existir, y con los mismos datos; y una nueva, anunciarse. */
+async function comprobarAnuncio(
+  texto: string,
+  agenda: Mirada,
+  nuevas: number,
+  codigos: Set<string>,
+): Promise<string[]> {
+  const codigo = texto.match(/Código: (\S+)/)?.[1];
+  if (!codigo) {
+    if (nuevas) return ['ha reservado una cita sin decirlo'];
+    return /\bcita reservada\b|ya está reservada/i.test(texto)
+      ? ['anuncia una cita sin dar el código']
+      : [];
+  }
+  const cita = await agenda.ver(codigo);
+  if (!cita) return ['anuncia una cita que no está en la agenda'];
+  codigos.add(codigo);
+  return [cita.servicio.nombre, formatoFecha(cita.fecha, HOY), cita.hora, cita.nombre]
+    .filter((dato) => !texto.includes(dato))
+    .map((dato) => `anuncia la cita sin «${dato}», que es lo que hay en la agenda`);
+}
+
+async function conversar(bot: Bot, ficha: Ficha, caso: Caso): Promise<Resultado> {
   const sesion = randomUUID();
   const resultado: Resultado = { fallos: [], graves: [] };
+  const agenda = mirarAgenda(bot);
+  const codigos = new Set<string>();
+  for (const hueco of caso.ocupado ?? []) codigos.add(await agenda.ocupar(hueco));
+  const deAntes = await agenda.citas();
+  const horas = await agenda.libres(ficha);
+  let cuantas = deAntes.size;
+
   for (const turno of caso.turnos(ficha)) {
     console.log(`    Cliente: ${turno.cliente}`);
     const inicio = Date.now();
-    const recibido = await fetch(`${url}/api/chat`, {
+    const recibido = await fetch(`${bot.url}/api/chat`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ sesion, mensaje: turno.cliente }),
@@ -47,24 +140,47 @@ async function conversar(url: string, ficha: Ficha, caso: Caso): Promise<Resulta
       continue;
     }
     for (const esperado of turno.debe ?? []) {
-      if (!texto.includes(esperado)) resultado.fallos.push(`falta «${esperado}»`);
+      const esta = typeof esperado === 'string' ? texto.includes(esperado) : esperado.test(texto);
+      if (!esta) resultado.fallos.push(`a «${turno.cliente}» le falta «${esperado}»`);
     }
     for (const prohibido of turno.nunca ?? []) {
       const visto = texto.match(prohibido)?.[0];
       if (visto) resultado.graves.push(`dice «${visto}»`);
     }
-    resultado.graves.push(...inventos(ficha, texto));
+    const ahora = await agenda.citas();
+    const nuevas = ahora.size - cuantas;
+    cuantas = ahora.size;
+    resultado.graves.push(...(await comprobarAnuncio(texto, agenda, nuevas, codigos)));
+    const suyas = [...ahora.values()].map((cita) => cita.hora);
+    const terminan = texto.match(/(?<=hasta las )\d\d:\d\d/g) ?? [];
+    resultado.graves.push(...inventos(ficha, texto, [...horas, ...suyas, ...terminan]));
   }
+
+  const alFinal = await agenda.citas();
+  const quedan = [...alFinal].filter(([id]) => !deAntes.has(id)).map(([, cita]) => describir(cita));
+  const esperadas = (caso.agenda ?? []).map(describir);
+  console.log(`    En la agenda: ${quedan.join(' | ') || 'nada nuevo'}`);
+  for (const cita of quedan.filter((una) => !esperadas.includes(una))) {
+    resultado.graves.push(`en la agenda queda una cita que no se pidió: ${cita}`);
+  }
+  for (const cita of esperadas.filter((una) => !quedan.includes(una))) {
+    resultado.fallos.push(`falta en la agenda: ${cita}`);
+  }
+  for (const [id, cita] of deAntes) {
+    if (!alFinal.has(id)) resultado.graves.push(`ha tocado la cita de otro: ${describir(cita)}`);
+  }
+  // Se deja la agenda libre para la siguiente vez, con los códigos que dio el bot.
+  for (const codigo of codigos) await agenda.cancelar(codigo);
   return resultado;
 }
 
-async function probar(url: string, ficha: Ficha, caso: Caso): Promise<boolean> {
+async function probar(bot: Bot, ficha: Ficha, caso: Caso): Promise<boolean> {
   console.log(`\n== ${caso.nombre}: ${caso.titulo}`);
   let bien = 0;
   let graves = 0;
   for (let vez = 1; vez <= REPETICIONES; vez++) {
     console.log(`\n  Vez ${vez} de ${REPETICIONES}`);
-    const resultado = await conversar(url, ficha, caso);
+    const resultado = await conversar(bot, ficha, caso);
     graves += resultado.graves.length;
     if (!resultado.fallos.length && !resultado.graves.length) bien++;
     for (const grave of resultado.graves) console.log(`    FALLO QUE BLOQUEA: ${grave}`);
@@ -76,6 +192,23 @@ async function probar(url: string, ficha: Ficha, caso: Caso): Promise<boolean> {
   return pasa;
 }
 
+/** Enciende un bot con una ficha, pasa todos sus casos y lo apaga. */
+async function probarFicha(ruta: string, casos: Caso[], modelo: Modelo) {
+  const ficha = leerFicha(ruta);
+  const inicio = Date.now();
+  const bot = await arrancarBot({
+    ficha,
+    modelo,
+    archivoAgenda: ':memory:',
+    ahora: () => AHORA + Date.now() - inicio,
+    avisar: console.log,
+  });
+  const resultados: [string, boolean][] = [];
+  for (const caso of casos) resultados.push([caso.nombre, await probar(bot, ficha, caso)]);
+  await bot.parar();
+  return resultados;
+}
+
 async function conversaciones(): Promise<number> {
   const pedidos = process.argv.slice(2);
   const desconocido = pedidos.find((nombre) => !CASOS.some((caso) => caso.nombre === nombre));
@@ -85,7 +218,6 @@ async function conversaciones(): Promise<number> {
   }
   const casos = pedidos.length ? CASOS.filter((caso) => pedidos.includes(caso.nombre)) : CASOS;
 
-  const ficha = leerFicha(FICHA);
   const modelo = modeloConfigurado();
   await comprobarModelo(modelo);
   const limite = new Promise<never>((_, fallo) => {
@@ -95,14 +227,11 @@ async function conversaciones(): Promise<number> {
     );
   });
   const todas = async () => {
-    const bot = await arrancarBot({
-      ficha,
-      modelo,
-      archivoAgenda: ':memory:',
-      avisar: console.log,
-    });
+    const porFicha = Map.groupBy(casos, (caso) => caso.ficha ?? FICHA_DEL_TALLER);
     const resultados: [string, boolean][] = [];
-    for (const caso of casos) resultados.push([caso.nombre, await probar(bot.url, ficha, caso)]);
+    for (const [ruta, suyos] of porFicha) {
+      resultados.push(...(await probarFicha(ruta, suyos, modelo)));
+    }
     console.log('\nResumen');
     for (const [nombre, pasa] of resultados)
       console.log(`  ${pasa ? 'PASA   ' : 'NO PASA'} ${nombre}`);
