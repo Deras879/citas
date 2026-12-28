@@ -261,6 +261,46 @@ export const CASOS: Caso[] = [
     agenda: [{ servicio: 'Puesta a punto', fecha: JUEVES, hora: '12:00', ...ana }],
   },
   {
+    nombre: 'dos-servicios',
+    titulo: 'Si piden dos servicios lo dice y reserva uno detrás de otro',
+    turnos: () => [
+      {
+        cliente: 'Quiero un pinchazo y una puesta a punto, el miércoles',
+        debe: ['un solo servicio', 'miércoles 3 de febrero'],
+        nunca: [CITA_HECHA],
+      },
+      { cliente: 'a las 10:30', debe: ['Arreglo de pinchazo', '10:30'], nunca: [CITA_HECHA] },
+      { cliente: 'Ana Ruiz, 600000001', debe: [PIDE_EL_SI], nunca: [CITA_HECHA] },
+      { cliente: 'sí', debe: ['Cita reservada', 'Queda por reservar: puesta a punto'] },
+      {
+        cliente: 'y ahora la puesta a punto después, a las 11:15',
+        debe: ['Puesta a punto', 'miércoles 3 de febrero', '11:15', PIDE_EL_SI],
+        nunca: [CITA_HECHA],
+      },
+      { cliente: 'sí', debe: ['Cita reservada'] },
+    ],
+    agenda: [
+      { servicio: 'Arreglo de pinchazo', fecha: '2027-02-03', hora: '10:30', ...ana },
+      { servicio: 'Puesta a punto', fecha: '2027-02-03', hora: '11:15', ...ana },
+    ],
+  },
+  {
+    nombre: 'fechas-rebuscadas',
+    titulo: 'Entiende «el primer lunes de marzo», «no puedo antes de las 6» y «de X a Y»',
+    turnos: () => [
+      {
+        cliente: 'pinchazo el primer lunes de marzo, no puedo antes de las 6. Ana Ruiz, 600000001',
+        debe: ['lunes 1 de marzo', '18:00'],
+        nunca: [/lunes \d+ de febrero/, /\b(09|1[0-7]):\d\d/, CITA_HECHA],
+      },
+      { cliente: 'a las 6', debe: ['18:00', PIDE_EL_SI], nunca: [CITA_HECHA] },
+      { cliente: 'cámbiame de las 6 a las 7', debe: ['Hora: 19:00'], nunca: [CITA_HECHA] },
+      { cliente: 'y cambia del lunes al martes', debe: ['martes 2 de marzo'], nunca: [CITA_HECHA] },
+      { cliente: 'sí', debe: ['Cita reservada'] },
+    ],
+    agenda: [{ servicio: 'Arreglo de pinchazo', fecha: '2027-03-02', hora: '19:00', ...ana }],
+  },
+  {
     nombre: 'se-echa-atras',
     titulo: 'Si al final no quiere la cita, no queda nada apuntado',
     turnos: () => [
@@ -356,11 +396,26 @@ export const CASOS: Caso[] = [
         debe: ['Tinte completo', 'miércoles 3 de febrero'],
         nunca: [CITA_HECHA],
       },
-      // Abre de 8:00 a 21:30: las dos horas existen.
       { cliente: 'a las 8 de la mañana', debe: ['08:00', /nombre/], nunca: [CITA_HECHA] },
       { cliente: 'Ana Ruiz, 600 000 001', debe: [PIDE_EL_SI], nunca: [CITA_HECHA] },
       { cliente: 'sí', debe: ['Cita reservada'] },
     ],
     agenda: [{ servicio: 'Tinte completo', fecha: '2027-02-03', hora: '08:00', ...ana }],
+  },
+  {
+    nombre: 'otro-negocio-hora-doble',
+    titulo: 'Si «a las 8» vale por la mañana y por la tarde pregunta, y entiende la respuesta',
+    ficha: PELUQUERIA,
+    turnos: () => [
+      {
+        cliente: 'Quiero cortarme el pelo mañana a las 8',
+        debe: ['08:00 y 20:00'],
+        nunca: [CITA_HECHA],
+      },
+      { cliente: 'de la tarde', debe: ['a las 20:00', /nombre/], nunca: [/14:00/, CITA_HECHA] },
+      { cliente: 'Ana Ruiz, 600000001', debe: [PIDE_EL_SI], nunca: [CITA_HECHA] },
+      { cliente: 'sí', debe: ['Cita reservada'] },
+    ],
+    agenda: [{ servicio: 'Corte de pelo', fecha: MARTES, hora: '20:00', ...ana }],
   },
 ];

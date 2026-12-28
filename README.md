@@ -69,8 +69,12 @@ El modelo nunca escribe al cliente. Para que haya cita, el bot tiene que haber e
 Con las fechas dudosas el bot dice cuál ha entendido:
 
 - «El lunes», dicho en lunes, es el de la semana siguiente. Para el mismo día hay que decir «hoy».
+- «Mejor el martes», con la cita ya en marzo, es el martes de esa misma semana.
+- «Un lunes de marzo» propone los lunes de marzo. «El tercer jueves», sin decir el mes, no se adivina: pregunta la fecha.
 - «A las 5» es la hora que caiga dentro del horario. Si valen las dos, pregunta.
 - Si el día y el número no cuadran («martes 10 de febrero», cuando es miércoles), lo dice y no elige.
+
+Cada cita es para un solo servicio. Si se piden dos, el bot lo dice, reserva el primero y después recuerda el que falta.
 
 Las conversaciones se guardan en memoria: al reiniciar se pierde una reserva a medias, pero no las citas ya hechas.
 
