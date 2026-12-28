@@ -60,9 +60,16 @@ type Borrador = {
   horas: string[];
   rango?: Rango;
   elige?: Lectura['elige'];
+  /** Lo que ha dicho que no le viene bien, para no volver a ofrecerlo. */
+  noPuede: NoPuede;
   nombre?: string;
   telefono?: string;
 };
+
+type Hecha = { codigo: string; cita: Cita };
+
+/** Fechas, horas y días de la semana (0 es lunes) rechazados. */
+type NoPuede = { fechas: string[]; horas: string[]; dias: number[] };
 
 type Sesion = {
   vez: number;
@@ -71,7 +78,11 @@ type Sesion = {
   /** Lo último que se le preguntó. Con `si`, lo que tiene delante es el resumen de la cita. */
   espera?: Espera;
   /** Lo reservado en esta conversación. */
-  hecha?: { codigo: string; cita: Cita };
+  hecha?: Hecha;
+  /** Las que reservó antes de esa en la misma conversación. */
+  anteriores: Hecha[];
+  /** Lo que rechazó al pedir la anterior vale también para la siguiente. */
+  noPuede?: NoPuede;
   /** Último servicio por el que preguntó, para el «vale, resérvamelo». */
   servicioHablado?: string;
   /** Otros servicios que pidió a la vez: cada cita es para uno, y van detrás de esta. */
@@ -98,6 +109,9 @@ const PREGUNTA =
 
 /** Comienzos que comparten muchos servicios: nombrarlos no es nombrar uno. */
 const GENERICAS = new Set(['arreg', 'cambi', 'servi', 'repar', 'revis', 'compl']);
+/** Pregunta por la cita que ha hecho aquí. El código postal es otra cosa. */
+const PIDE_SU_CITA =
+  /\bcodigos?\b(?! postal)|\blocalizador\b|\bmis? (?:citas?|reservas?)\b|\b(?:que hora|que dia|cuando) (?:era|tengo|me toca|habia|tenia|tengo que ir)\b/;
 /** Lo que va entre dos servicios cuando se quieren los dos, y cuando uno sustituye al otro. */
 const SUMA = /\b(?:y|e|mas|tambien|ademas|luego)\b|[,+&]/;
 const SUSTITUYE = /\b(?:vez|lugar|sino|mejor|no|o|u)\b|\bpor (?:el|la|los|las|unos?|unas?) $/;
@@ -148,6 +162,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       vez: 0,
       historial: [],
       porReservar: [],
+      anteriores: [],
       pidioOtraCita: false,
     };
     // Se quita y se vuelve a poner para que la primera del mapa sea la más olvidada.
@@ -216,7 +231,10 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     const cuando = Boolean(
       leido.fechas.length || leido.horas.length || leido.periodo || leido.fechaRara,
     );
-    const daDatos = Boolean(cuando || leido.rango || leido.telefono || leido.descarta.length);
+    const rechaza = leido.rechaza.length + leido.rechazaDias.length > 0;
+    const daDatos = Boolean(
+      cuando || rechaza || leido.rango || leido.telefono || leido.descarta.length,
+    );
     const reservaClara = RESERVA.test(texto);
     const pideCita = reservaClara || QUIERE_HUECO.test(texto);
     const tocaCita = TOCA_CITA.test(texto);
@@ -231,6 +249,17 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     if (borrador && claves.has('dejarlo') && !daDatos && !pideCita && !soloNo) return dejar(sesion);
 
     const partes: string[] = [];
+    // Su código lo tiene que poder pedir siempre, lo entienda el modelo como lo entienda.
+    const pideLaSuya = Boolean(hecha) && !tocaCita && PIDE_SU_CITA.test(texto);
+    if (hecha && borrador && pideLaSuya && !daDatos) {
+      for (const clave of ['sin_dato', 'privado', 'cita_existente']) claves.delete(clave);
+      partes.push(yaReservada(sesion, hecha));
+    }
+    if (!hecha && pregunta && !tocaCita && /\b(?:codigos?(?! postal)|localizador)\b/.test(texto)) {
+      if (!borrador) return sinCodigo();
+      for (const clave of ['sin_dato', 'privado', 'cita_existente']) claves.delete(clave);
+      partes.push(sinCodigo());
+    }
     const sobreOtra =
       claves.has('cita_existente') || (tocaCita && /\b(cita|reserva)\b/.test(texto));
     if (
@@ -260,21 +289,27 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
           (pideCita && (daDatos || Boolean(entendido.servicio))));
       if (quiereOtra) siguiente = empezarOtra(sesion, hecha, texto, leido);
       else {
-        const suya = sobreOtra || tocaCita || pideCita || claves.has('reservar');
+        const suya = pideLaSuya || sobreOtra || tocaCita || pideCita || claves.has('reservar');
         const seDespide = claves.has('despedida') && !tocaCita && !daDatos;
         if ((suya || claves.has('confirmar') || esSi(mensaje)) && !seDespide) {
-          if (tocaCita || daDatos) return noSePuedeCambiar(hecha);
-          const porLaSuya = /\b(?:mi|me|tengo|codigo|ya esta)\b/.test(texto);
-          return sobreOtra && !porLaSuya
-            ? `${yaReservada(hecha)}\n\n${soloLaDeAqui()}`
-            : `${yaReservada(hecha)}${loQueFalta(sesion)}`;
+          if (tocaCita || (daDatos && !pideLaSuya)) return noSePuedeCambiar(sesion, hecha);
+          const deOtraPersona =
+            /\bde (?:mi (?!cita|reserva)\p{L}+|(?!mis?\b|la\b|el\b)\p{L}+ \p{L}+)/u.test(texto);
+          const porLaSuya =
+            !deOtraPersona && (pideLaSuya || /\b(?:mis?|me|tengo|ya esta)\b/.test(texto));
+          return (sobreOtra || deOtraPersona) && !porLaSuya
+            ? `${yaReservada(sesion, hecha)}\n\n${soloLaDeAqui()}`
+            : `${yaReservada(sesion, hecha)}${loQueFalta(sesion)}`;
         }
       }
     }
 
+    // «Puesta a punto, esta semana no puedo»: pide cita aunque el modelo solo oiga el «no».
+    const pidePeroNo =
+      rechaza && !borrador && !hecha && !pregunta && !sobreOtra ? nombradoEn(texto) : undefined;
     const sigueOferta = !borrador && Boolean(sesion.servicioHablado) && !pregunta;
     const quiere =
-      Boolean(borrador ?? siguiente) ||
+      Boolean(borrador ?? siguiente ?? pidePeroNo) ||
       claves.has('reservar') ||
       (pideCita && !claves.has('privado')) ||
       // «¿Cuánto es la puesta a punto el jueves?»: el modelo a veces solo ve la pregunta.
@@ -286,7 +321,13 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     }
 
     if (servicioPreguntado) sesion.servicioHablado = servicioPreguntado.id;
-    const cita = borrador ?? siguiente ?? { horas: [], ...datosDeAntes(hecha) };
+    const cita = borrador ??
+      siguiente ?? {
+        horas: [],
+        noPuede: nada(),
+        servicio: pidePeroNo,
+        ...datosDeAntes(hecha),
+      };
     const cambios = quiere ? apuntar({ sesion, cita, mensaje, texto, leido, entendido }) : [];
     partes.push(...informar({ claves, texto, leido, pregunta, quiere, cita, cambios }));
 
@@ -402,6 +443,23 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       );
     }
 
+    // «Ninguna», «a esa hora no puedo», «ese día no»: hablan de lo que se le acaba de ofrecer.
+    const ninguna = /\bningun[oa]?\b(?! dia)/.test(texto);
+    const rechaza = (una: string | undefined) => {
+      if (!una) return;
+      leido.rechaza.push(una);
+      leido.descarta.push(una);
+    };
+    if (ninguna && sesion.espera === 'dia') cita.ofrecidas?.forEach(rechaza);
+    if (ninguna && sesion.espera === 'hora') {
+      if (cita.horas.length) cita.horas.forEach(rechaza);
+      else rechaza(cita.fecha);
+    }
+    if (/\b(?:no|tampoco|imposible|mal|fatal)\b/.test(texto) && !leido.fechas.length) {
+      if (/\besa hora\b/.test(texto)) rechaza(cita.hora);
+      if (/\bese dia\b/.test(texto)) rechaza(cita.fecha);
+    }
+
     // Preguntar si abren un día no es pedir la cita para ese día.
     const preguntaHorario =
       pregunta && claves.has('horario') && !claves.has('reservar') && Boolean(cita.fecha);
@@ -476,6 +534,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
   function apuntarMomento(cita: Borrador, leido: Lectura): string[] {
     const cambios: string[] = [];
     if (leido.cualquierDia && !cita.fecha) cita.cualquierDia = true;
+    if (apuntarRechazos(cita, leido)) cambios.push('');
     const [fecha, ...masFechas] = leido.fechas;
     if (leido.fechaRara) {
       // Quería otro día y no se sabe cuál: el que había ya no vale.
@@ -496,10 +555,23 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       cita.dias = undefined;
       cita.fecha = undefined;
       cambios.push('');
-    } else if (cita.fecha && leido.descarta.includes(cita.fecha)) {
+    } else if (cita.fecha && (leido.descarta.includes(cita.fecha) || !vale(cita, cita.fecha))) {
       cita.fecha = undefined;
+      // La hora que quería sirve para buscar otro día.
+      if (cita.hora) cita.horas = [cita.hora];
+      cita.hora = undefined;
       cambios.push('');
     }
+    // Dudaba entre dos días y ha dicho que uno no.
+    const quedan = cita.dias?.filter((una) => vale(cita, una));
+    if (quedan && quedan.length < (cita.dias?.length ?? 0)) {
+      cita.dias = quedan.length > 1 ? quedan : undefined;
+      if (quedan.length === 1) cita.fecha = quedan[0];
+    }
+
+    // «A las 10 no», de las dos que se le ofrecían, deja la otra.
+    if (!leido.horas.length)
+      cita.horas = cita.horas.filter((una) => !cita.noPuede.horas.includes(una));
 
     // «¿Las 08:00 o las 20:00?», «de la tarde»: se queda con las que encajan de las pendientes.
     const encajan = leido.rango
@@ -535,6 +607,35 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       cambios.push('');
     }
     return cambios;
+  }
+
+  const diaDeLaSemana = (fecha: string) => (new Date(`${fecha}T00:00:00Z`).getUTCDay() + 6) % 7;
+  /** Si el cliente no ha dicho que ese día no puede. */
+  const vale = ({ noPuede }: Borrador, fecha: string) =>
+    !noPuede.fechas.includes(fecha) && !noPuede.dias.includes(diaDeLaSemana(fecha));
+
+  /** Recuerda lo que rechaza, y olvida el rechazo de lo que ahora pide. */
+  function apuntarRechazos(cita: Borrador, leido: Lectura): boolean {
+    const { noPuede } = cita;
+    const pedidos = new Set(leido.fechas.map(diaDeLaSemana));
+    // Dudando entre varios lunes, «el lunes 8 no» o «ese lunes no» no quita los demás.
+    const repetidos = (dia: number) =>
+      (cita.dias ?? []).filter((una) => diaDeLaSemana(una) === dia).length > 1;
+    cita.noPuede = {
+      fechas: [
+        ...noPuede.fechas.filter((una) => !leido.fechas.includes(una)),
+        ...leido.rechaza.filter((una) => una.includes('-')),
+      ],
+      horas: [
+        ...noPuede.horas.filter((una) => !leido.horas.includes(una)),
+        ...leido.rechaza.filter((una) => una.includes(':')),
+      ],
+      dias: [
+        ...noPuede.dias.filter((dia) => !pedidos.has(dia)),
+        ...leido.rechazaDias.filter((dia) => !pedidos.has(dia) && !repetidos(dia)),
+      ],
+    };
+    return leido.rechaza.length + leido.rechazaDias.length > 0;
   }
 
   /** El comienzo de cada palabra larga: «pinchazos» y «pinchado» se parecen a «pinchazo». */
@@ -588,24 +689,21 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
   }
 
   /** La cita que sigue a otra ya hecha: conserva quién es y, si quedaba en cola, el día. */
-  function empezarOtra(
-    sesion: Sesion,
-    hecha: NonNullable<Sesion['hecha']>,
-    texto: string,
-    leido: Lectura,
-  ): Borrador {
+  function empezarOtra(sesion: Sesion, hecha: Hecha, texto: string, leido: Lectura): Borrador {
     const enCola = nombrados(texto).find((id) => sesion.porReservar.includes(id));
     const seguida =
       sesion.porReservar.length > 0 || /\b(?:despues|luego|a continuacion|mismo dia)\b/.test(texto);
     const otroDia = leido.fechas.length || leido.periodo || leido.fechaRara;
     return {
       horas: [],
+      noPuede: sesion.noPuede ?? nada(),
       ...datosDeAntes(hecha),
       servicio: enCola ?? sesion.porReservar[0],
       fecha: seguida && !otroDia ? hecha.cita.fecha : undefined,
     };
   }
 
+  const nada = (): NoPuede => ({ fechas: [], horas: [], dias: [] });
   const nombres = (ids: string[]) =>
     lista.format(ids.map((id) => minuscula(servicioDe(id)?.nombre ?? '')));
 
@@ -673,7 +771,12 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       soloNombre && !palabras.some((p) => NO_ES_NOMBRE.has(p) && !['de', 'la', 'del'].includes(p))
         ? enElMensaje([...palabras])
         : undefined;
-    if (delModelo) return suelto?.startsWith(delModelo) ? suelto : delModelo;
+    const juntoAlTelefono = mensaje.match(
+      /((?:\p{Lu}[\p{L}\p{M}'’-]+ ?){2,4})[,.:]? *\+?\d{3}/u,
+    )?.[1];
+    if (delModelo) {
+      return suelto?.startsWith(delModelo) ? suelto : conApellidos(delModelo, mensaje);
+    }
     if (pregunta) return undefined;
 
     const presentado = texto.match(
@@ -688,12 +791,40 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     if (actual) return undefined;
     // «Iker Sal 600 000 001». Sin el modelo, solo vale si está escrito como un nombre o junto al
     // teléfono: «cuando puedas» o «justo después» no lo son.
-    const juntoAlTelefono = mensaje.match(
-      /((?:\p{Lu}[\p{L}\p{M}'’-]+ ?){2,4})[,.:]? *\+?\d{3}/u,
-    )?.[1];
     if (juntoAlTelefono && leido.telefono) return enElMensaje(palabrasDe(juntoAlTelefono));
     const comoNombre = suelto && /^\p{Lu}\S* \p{Lu}/u.test(suelto) && mensaje.includes(suelto);
     return comoNombre || leido.telefono ? suelto : undefined;
+  }
+
+  /**
+   * El modelo a veces solo devuelve el nombre de pila. Se sigue leyendo lo que hay detrás mientras
+   * parezca un apellido: con mayúscula, o en minúscula si acaba justo en el teléfono.
+   */
+  function conApellidos(nombre: string, mensaje: string): string {
+    // Palabra entera: «mañana» también lleva dentro un «ana».
+    const [sitio] = mensaje.matchAll(
+      new RegExp(`(?<!\\p{L})${nombre.replaceAll(' ', '\\s+')}(?!\\p{L})`, 'giu'),
+    );
+    if (!sitio) return nombre;
+    const detras = mensaje.slice(sitio.index + sitio[0].length);
+    const APELLIDO = "((?: (?:de|del|la|las|los|y))*) (MAYUS[\\p{L}\\p{M}'’-]+)";
+    const buscar = (patron: string) => detras.match(new RegExp(patron, 'u'))?.[0] ?? '';
+    const conMayuscula = buscar(`^(?:${APELLIDO.replace('MAYUS', '\\p{Lu}')}){1,3}`);
+    const hastaElTelefono = buscar(
+      `^(?:${APELLIDO.replace('MAYUS', '\\p{L}')}){1,3}(?=[,.:]? *\\+?\\d{3})`,
+    );
+    const sigue = conMayuscula || hastaElTelefono;
+    const palabras = sigue.trim().split(' ').filter(Boolean);
+    const particula = /^(?:de|del|la|las|los|y)$/i;
+    const otraCosa = new Set(['tel', 'tlf', 'telf', 'telefono', 'movil', 'es', 'numero', 'el']);
+    const hasta = palabras.findIndex((una) => {
+      const simple = palabrasDe(una).join('');
+      return !particula.test(una) && (NO_ES_NOMBRE.has(simple) || otraCosa.has(simple));
+    });
+    const suyos = hasta < 0 ? palabras : palabras.slice(0, hasta);
+    while (particula.test(suyos.at(-1) ?? '')) suyos.pop();
+    const conMayusculas = (una: string) => (particula.test(una) ? una : mayuscula(una));
+    return [nombre, ...suyos.map(conMayusculas)].join(' ').slice(0, 80);
   }
 
   /** En una segunda cita no hace falta repetir quién es: saldrá en el resumen y puede cambiarlo. */
@@ -787,7 +918,9 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     }
 
     if (!cita.fecha && cita.cualquierDia) {
-      cita.fecha = cita.ofrecidas?.[0] ?? diasConSitio(servicio, cita, desde).dias?.[0]?.fecha;
+      cita.fecha =
+        cita.ofrecidas?.find((una) => vale(cita, una)) ??
+        diasConSitio(servicio, cita, desde).dias?.[0]?.fecha;
       cita.elige = 'primera';
     }
     cita.cualquierDia = undefined;
@@ -848,7 +981,9 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     cita: Borrador,
     fecha: string,
   ): string | undefined {
-    const { horas: libres } = agenda.horasLibres(servicio.id, fecha);
+    const { horas: todas } = agenda.horasLibres(servicio.id, fecha);
+    const lePueden = todas.filter((una) => !cita.noPuede.horas.includes(una));
+    const libres = lePueden.length ? lePueden : todas;
     const pedidas = cita.horas.length ? cita.horas : cita.hora ? [cita.hora] : [];
     const cuales = `¿A qué hora ${segun('te', 'le')} viene bien?`;
 
@@ -911,19 +1046,21 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
   function diasConSitio(servicio: Ficha['servicios'][number], cita: Borrador, desde: string) {
     const buscar = (periodo: Periodo, conHora: boolean, entreDias = false) => {
       const dias: { fecha: string; horas: string[] }[] = [];
-      const vale = (fecha: string) => !entreDias || !cita.dias || cita.dias.includes(fecha);
+      const sirve = (fecha: string) =>
+        vale(cita, fecha) && (!entreDias || !cita.dias || cita.dias.includes(fecha));
       for (
         let fecha = periodo.desde;
         fecha <= periodo.hasta && dias.length < DIAS_PROPUESTOS;
         fecha = sumarDias(fecha, 1)
       ) {
-        if (!vale(fecha)) continue;
+        if (!sirve(fecha)) continue;
         const horas = agenda
           .horasLibres(servicio.id, fecha)
           .horas.filter(
             (hora) =>
-              !conHora ||
-              (dentro(hora, cita.rango) && (!cita.horas.length || cita.horas.includes(hora))),
+              !cita.noPuede.horas.includes(hora) &&
+              (!conHora ||
+                (dentro(hora, cita.rango) && (!cita.horas.length || cita.horas.includes(hora)))),
           );
         if (horas.length) dias.push({ fecha, horas });
       }
@@ -959,20 +1096,28 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       return `No encuentro ningún hueco para ${servicio.nombre} en los próximos ${BUSCAR_DIAS} días. ${mayuscula(llama)}, o ${segun('dime', 'dígame')} otra fecha.`;
     }
     const aviso = sinSitioEntonces ? 'En esas fechas no me queda nada libre. ' : '';
+    const { fechas, dias: deLaSemana } = cita.noPuede;
+    const quitados = fechas.length || deLaSemana.length;
+    const cuales = quitados
+      ? `Sin contar los que no ${segun('te', 'le')} vienen bien, estos son los próximos días con sitio`
+      : 'Estos son los próximos días con sitio';
     const texto = dias
       .map(
         ({ fecha, horas }) =>
           `- ${mayuscula(dia(fecha))}: ${lista.format(repartidas(horas, HORAS_POR_DIA_PROPUESTO))}`,
       )
       .join('\n');
-    return `${servicio.nombre}. ${aviso}Estos son los próximos días con sitio, y algunas de sus horas libres:\n${texto}\n\n¿Qué día y a qué hora ${segun('te', 'le')} viene bien? También ${segun('puedes', 'puede')} pedirme otra fecha.`;
+    return `${servicio.nombre}. ${aviso}${cuales}, y algunas de sus horas libres:\n${texto}\n\n¿Qué día y a qué hora ${segun('te', 'le')} viene bien? También ${segun('puedes', 'puede')} pedirme otra fecha.`;
   }
 
   /** Único sitio del que sale un «reservada», y siempre con lo que devuelve la agenda. */
   function reservar(sesion: Sesion, borrador: Borrador): string {
     const { servicio = '', fecha = '', hora = '', nombre = '', telefono = '' } = borrador;
+    const anterior = sesion.hecha;
     try {
       sesion.hecha = agenda.reservar({ servicio, fecha, hora, nombre, telefono });
+      if (anterior) sesion.anteriores.push(anterior);
+      sesion.noPuede = borrador.noPuede;
     } catch (error) {
       if (!(error instanceof Rechazo)) throw error;
       // Entre el resumen y el «sí» alguien se quedó la hora, o ya ha pasado.
@@ -1002,10 +1147,19 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     ].join('\n');
   }
 
-  const yaReservada = (hecha: NonNullable<Sesion['hecha']>) =>
-    `${segun('Tu', 'Su')} cita ya está reservada:\n\n${datosDe(hecha)}`;
-  const noSePuedeCambiar = (hecha: NonNullable<Sesion['hecha']>) =>
-    `Por este chat todavía no puedo mover ni cancelar citas, así que no he cambiado nada. ${segun('Tu', 'Su')} cita sigue reservada:\n\n${datosDe(hecha)}\n\nPara cambiarla o cancelarla, ${llama}.`;
+  /** Las que ha hecho en esta conversación, con sus códigos. */
+  const lasSuyas = ({ anteriores }: Sesion, hecha: Hecha) =>
+    [...anteriores, hecha].map(datosDe).join('\n\n');
+  const yaReservada = (sesion: Sesion, hecha: Hecha) =>
+    sesion.anteriores.length
+      ? `${segun('Tus', 'Sus')} citas ya están reservadas:\n\n${lasSuyas(sesion, hecha)}`
+      : `${segun('Tu', 'Su')} cita ya está reservada:\n\n${datosDe(hecha)}`;
+  const noSePuedeCambiar = (sesion: Sesion, hecha: Hecha) => {
+    const siguen = sesion.anteriores.length
+      ? `${segun('Tus', 'Sus')} citas siguen reservadas`
+      : `${segun('Tu', 'Su')} cita sigue reservada`;
+    return `Por este chat todavía no puedo mover ni cancelar citas, así que no he cambiado nada. ${siguen}:\n\n${lasSuyas(sesion, hecha)}\n\nPara cambiar o cancelar una cita, ${llama}.`;
+  };
 
   function dejar(sesion: Sesion): string {
     sesion.borrador = undefined;
@@ -1018,6 +1172,8 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     return `De acuerdo, lo dejo aquí y no reservo nada. ${otra}`;
   }
 
+  const sinCodigo = () =>
+    `En esta conversación no se ha reservado ninguna cita, y el código de una anterior no lo puedo recuperar. Si ${segun('tienes', 'tiene')} una, ${llama}.`;
   const nadaTocado = () =>
     'Por este chat todavía no puedo consultar, mover ni cancelar citas ya hechas: no he cambiado ni cancelado nada.';
   const sobreCitaExistente = () => `${nadaTocado()} Para eso, ${llama}.`;

@@ -148,7 +148,7 @@ export function crearTemas(ficha: Ficha, ahora = new Date()): Tema[] {
     {
       clave: 'direccion',
       cuando:
-        'pregunta la dirección o dónde está el negocio; aparcamiento y transporte no entran aquí',
+        'pregunta la dirección, el código postal o dónde está el negocio; aparcamiento y transporte no entran aquí',
       texto: `Estamos en ${direccion.calle}, ${direccion.codigoPostal} ${direccion.localidad}.`,
       nota: siEraOtraCosa,
     },

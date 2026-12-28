@@ -559,3 +559,113 @@ test('un rato en el que ya cabe la hora elegida no la borra, ni una pregunta sob
   assert.match(di('¿y a qué hora puedo traer lo otro?'), /Hora: 10:00/);
   assert.match(di('¿puede ser otra hora?'), /¿A qué hora te viene bien\?/);
 });
+
+test('los días que rechaza no se vuelven a ofrecer ni a elegir', () => {
+  const { di, citas } = empezar();
+  const primera = di('pinchazo, pero el martes no puedo', { servicio: 'pinchazo' });
+  assert.match(primera, /Sin contar los que no te vienen bien.*Lunes 1.*Miércoles 3/s);
+  assert.doesNotMatch(primera, /martes/i);
+  const segunda = di('el miércoles tampoco');
+  assert.doesNotMatch(segunda, /martes|miércoles/i);
+  const soloNo = empezar().di('puesta a punto, esta semana no puedo', { claves: ['dejarlo'] });
+  assert.match(soloNo, /Puesta a punto\..*Lunes 8 de febrero/s);
+  assert.doesNotMatch(di('hoy no puedo'), /Lunes 1 |martes|miércoles/i);
+  assert.match(di('la primera que tengas'), /jueves 4 de febrero a las 09:30/);
+  assert.deepEqual(citas(), []);
+});
+
+test('«cualquier día menos el lunes» no acaba en lunes, aunque hoy lo sea', () => {
+  const { di } = empezar();
+  assert.doesNotMatch(
+    di('pinchazo cualquier día menos el lunes', { servicio: 'pinchazo' }),
+    /lunes/i,
+  );
+  assert.match(di('a cualquier hora'), /martes 2 de febrero/);
+});
+
+test('rechazar el día ya elegido lo quita, y pedirlo después lo recupera', () => {
+  const { di } = empezar();
+  di(TODO, DE_ANA);
+  const otra = di('mañana no puedo');
+  assert.doesNotMatch(otra, /Martes 2 /);
+  assert.match(otra, /Miércoles 3 de febrero: 10:00/, 'conserva la hora que quería');
+  assert.match(di('bueno, sí, mañana'), /Día: martes 2 de febrero/);
+});
+
+test('un «no» a la hora conserva el día, y a una de dos deja la otra', () => {
+  const uno = empezar();
+  assert.match(
+    uno.di('Pinchazo mañana a las 10 no puedo, a las 12 sí', { servicio: 'pinchazo' }),
+    /martes 2 de febrero a las 12:00: esa hora está libre/,
+  );
+  for (const [respuesta, esperado] of [
+    ['a las 10 no', /a las 11:00: esa hora está libre/],
+    ['a las 11 no puedo', /a las 10:00: esa hora está libre/],
+    ['ninguna de las dos', /Tengo libre a las (?!.*\b1[01]:00)/],
+  ] as const) {
+    const { di } = empezar();
+    di('pinchazo mañana a las 10 o a las 11', { servicio: 'pinchazo' });
+    assert.match(di(respuesta), esperado, respuesta);
+  }
+});
+
+test('entre dos días, decir que uno no deja el otro', () => {
+  const { di } = empezar();
+  di('pinchazo el jueves o el viernes', { servicio: 'pinchazo' });
+  assert.match(di('el jueves no'), /viernes 5 de febrero.*¿A qué hora/);
+});
+
+test('su código se lo repite siempre, entienda lo que entienda el modelo', () => {
+  const { di, citas } = empezar();
+  di(TODO, DE_ANA);
+  const codigo = di('sí').match(/Código: \S+/)?.[0] ?? '-';
+  for (const clave of ['sin_dato', 'privado', 'contacto', 'cita_existente']) {
+    for (const mensaje of ['¿me repites el código?', '¿cuál era mi código?', '¿a qué hora era?']) {
+      const respuesta = di(mensaje, { claves: [clave] });
+      assert.ok(respuesta.includes(codigo), `${clave}: ${mensaje}`);
+      assert.doesNotMatch(respuesta, /no está entre los datos|otras personas/, mensaje);
+    }
+  }
+  // Con otra cita a medias también, y al tener dos salen las dos.
+  di('Quiero otra cita, para los frenos, el jueves a las 11', { servicio: 'frenos' });
+  const aMedias = di('¿me repites el código?', { claves: ['sin_dato'] });
+  assert.ok(aMedias.includes(codigo));
+  assert.match(aMedias, /¿La reservo\?/);
+  di('sí');
+  assert.equal(
+    di('¿cuáles eran mis códigos?', { claves: ['privado'] }).match(/Código: /g)?.length,
+    2,
+  );
+  assert.equal(citas().length, 2);
+  const ajena = di('¿y el código de la cita de Pepe Luis?', { claves: ['privado'] });
+  assert.match(ajena, /no las de otras personas/);
+  const sinCita = empezar().di('¿cuál es mi código?', { claves: ['privado'] });
+  assert.match(sinCita, /no se ha reservado ninguna cita/);
+});
+
+test('el apellido no se pierde aunque el modelo solo dé el nombre de pila', () => {
+  for (const [mensaje, nombre, completo] of [
+    ['pinchazo mañana a las 11, soy Elsa Prado 600888010', 'Elsa', 'Elsa Prado'],
+    ['pinchazo mañana a las 9:30, Pablo Río 600888004', 'Pablo', 'Pablo Río'],
+    ['pinchazo mañana a las 11, soy elsa prado 600888010', 'elsa', 'Elsa Prado'],
+    ['pinchazo mañana a las 11, soy Ana de la Cruz, 600888010', 'Ana', 'Ana de la Cruz'],
+    ['Soy Leo, quiero un pinchazo mañana a las 11, 600888010', 'Leo', 'Leo'],
+    ['Leo Mañana a las 11 pinchazo 600888010', 'Leo', 'Leo'],
+    ['pinchazo mañana a las 11, soy Leo y mi teléfono es el 600888010', 'Leo', 'Leo'],
+    ['pinchazo mañana a las 11, soy Leo teléfono 600888010', 'Leo', 'Leo'],
+  ] as const) {
+    const respuesta = empezar().di(mensaje, { servicio: 'pinchazo', nombre });
+    assert.ok(respuesta.includes(`Nombre: ${completo}\n`), `${mensaje}: ${respuesta}`);
+  }
+});
+
+test('«ninguna», «esa hora no» y «el que sea» hablan de lo que se acaba de ofrecer', () => {
+  const { di } = empezar();
+  di('pinchazo mañana', { servicio: 'pinchazo' });
+  assert.doesNotMatch(di('ninguna me viene bien'), /Martes 2 /);
+  assert.match(di('el que sea'), /lunes 1 de febrero a las 12:15/);
+  const otra = di('a esa hora no puedo');
+  assert.match(otra, /lunes 1 de febrero. Tengo libre/);
+  assert.doesNotMatch(otra, /12:15/);
+  assert.match(di('ese día no puedo'), /Miércoles 3 de febrero/);
+});
