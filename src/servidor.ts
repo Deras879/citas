@@ -1,14 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { Ficha } from './ficha.ts';
+import { ErrorHttp, escuchar, leerJson, responderJson, type Servidor } from './http.ts';
 import { RAIZ } from './rutas.ts';
-import { crearTemas } from './temas.ts';
+import { AVISO_CITAS, crearTemas } from './temas.ts';
 
 const MAXIMO_CARACTERES = 1000;
-const MAXIMO_BYTES = 16_384;
 /** Mensajes anteriores que se recuerdan de cada sesión, y sesiones que se recuerdan a la vez. */
 const MENSAJES_RECORDADOS = 4;
 const SESIONES_RECORDADAS = 500;
@@ -25,7 +24,12 @@ const esquemaBot = z.object({
 
 type Turno = { mensaje: string; peticiones: { pide: string; clave: string }[] };
 
-export type Servidor = { url: string; cerrar: () => Promise<void> };
+type Sesion = {
+  /** Lo último que se dijo, para que el modelo entienda el mensaje siguiente. */
+  historial: Turno[];
+  /** Si alguna vez se habló de una cita. No se pierde al recortar el historial. */
+  huboCita: boolean;
+};
 
 type Opciones = {
   ficha: Ficha;
@@ -37,28 +41,14 @@ type Opciones = {
   puerto?: number;
 };
 
-class ErrorHttp extends Error {
-  estado: number;
-  constructor(estado: number, mensaje: string) {
-    super(mensaje);
-    this.estado = estado;
-  }
-}
-
 export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
   const { ficha, webhook, esperaMs, puerto = 0 } = opciones;
-  const sesiones = new Map<string, Turno[]>();
+  const sesiones = new Map<string, Sesion>();
   const usted = ficha.tono.tratamiento === 'usted';
   const noDisponible = `Ahora mismo no puedo contestar. ${usted ? 'Pruebe' : 'Prueba'} otra vez dentro de un minuto o ${usted ? 'llame' : 'llama'} al ${ficha.contacto.telefono}.`;
   const archivos = archivosWeb(ficha);
 
-  async function conversar(cuerpo: string): Promise<string> {
-    let datos: unknown;
-    try {
-      datos = JSON.parse(cuerpo);
-    } catch {
-      throw new ErrorHttp(400, 'El cuerpo de la petición no es un JSON válido.');
-    }
+  async function conversar(datos: unknown): Promise<string> {
     const entrada = esquemaEntrada.safeParse(datos);
     if (!entrada.success) {
       throw new ErrorHttp(400, 'Hacen falta "sesion" y "mensaje", los dos con texto.');
@@ -71,7 +61,7 @@ export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
       );
     }
 
-    const historial = sesiones.get(sesion) ?? [];
+    const { historial, huboCita } = sesiones.get(sesion) ?? { historial: [], huboCita: false };
     let bot: z.infer<typeof esquemaBot>;
     try {
       const respuesta = await fetch(webhook, {
@@ -81,8 +71,10 @@ export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
           sesion,
           mensaje,
           historial,
+          huboCita,
           negocio: `${ficha.nombre}, ${ficha.actividad}`,
           temas: crearTemas(ficha),
+          avisoCitas: AVISO_CITAS,
         }),
         signal: AbortSignal.timeout(esperaMs),
       });
@@ -95,10 +87,12 @@ export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
 
     // Se quita y se vuelve a poner para que la primera del mapa sea la más olvidada.
     sesiones.delete(sesion);
-    sesiones.set(
-      sesion,
-      [...historial, { mensaje, peticiones: bot.peticiones }].slice(-MENSAJES_RECORDADOS),
-    );
+    sesiones.set(sesion, {
+      historial: [...historial, { mensaje, peticiones: bot.peticiones }].slice(
+        -MENSAJES_RECORDADOS,
+      ),
+      huboCita: huboCita || bot.peticiones.some((peticion) => peticion.clave === 'cita'),
+    });
     if (sesiones.size > SESIONES_RECORDADAS) {
       for (const masOlvidada of sesiones.keys()) {
         sesiones.delete(masOlvidada);
@@ -130,7 +124,7 @@ export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
     if (!/^application[/]json\b/i.test(peticion.headers['content-type'] ?? '')) {
       throw new ErrorHttp(415, 'El mensaje se envía como application/json.');
     }
-    responderJson(respuesta, 200, { respuesta: await conversar(await leerCuerpo(peticion)) });
+    responderJson(respuesta, 200, { respuesta: await conversar(await leerJson(peticion)) });
   }
 
   const servidor = createServer((peticion, respuesta) => {
@@ -144,44 +138,7 @@ export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
     });
   });
 
-  const escuchar = (enPuerto: number) =>
-    new Promise<void>((listo, fallo) => {
-      servidor.once('error', fallo);
-      servidor.listen(enPuerto, '127.0.0.1', () => {
-        servidor.off('error', fallo);
-        listo();
-      });
-    });
-  await escuchar(puerto).catch((error: NodeJS.ErrnoException) => {
-    if (puerto === 0 || !['EADDRINUSE', 'EACCES'].includes(error.code ?? '')) throw error;
-    return escuchar(0);
-  });
-
-  return {
-    url: `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`,
-    cerrar: () =>
-      new Promise((listo) => {
-        servidor.close(() => listo());
-        servidor.closeAllConnections();
-      }),
-  };
-}
-
-async function leerCuerpo(peticion: IncomingMessage): Promise<string> {
-  const trozos: Buffer[] = [];
-  let bytes = 0;
-  for await (const trozo of peticion as AsyncIterable<Buffer>) {
-    bytes += trozo.length;
-    if (bytes > MAXIMO_BYTES) throw new ErrorHttp(413, 'El mensaje es demasiado largo.');
-    trozos.push(trozo);
-  }
-  return Buffer.concat(trozos).toString('utf8');
-}
-
-function responderJson(respuesta: ServerResponse, estado: number, datos: object): void {
-  if (respuesta.headersSent || respuesta.destroyed) return;
-  respuesta.writeHead(estado, { 'content-type': 'application/json; charset=utf-8' });
-  respuesta.end(JSON.stringify(datos));
+  return escuchar(servidor, puerto);
 }
 
 function archivosWeb(ficha: Ficha): Map<string, { tipo: string; contenido: string }> {

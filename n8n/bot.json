@@ -117,7 +117,7 @@
             {
               "id": "temas",
               "name": "temas",
-              "value": "={{ (() => {\n  const { temas, historial } = $('Llega un mensaje').item.json.body;\n  const elegidos = temas.filter(t => $json.peticiones.some(p => p.clave === t.clave));\n  const utiles = elegidos.filter(t => !t.soloSiNoHayOtro);\n  const finales = utiles.length\n    ? utiles\n    : elegidos.length ? elegidos.slice(0, 1) : temas.filter(t => t.clave === 'sin_dato');\n  const huboCita = historial.some(h => h.peticiones.some(p => p.clave === 'cita'));\n  if (!huboCita || finales.some(t => t.clave === 'cita')) return finales;\n  return finales.map(t => ({ ...t, texto: t.trasCita || t.texto }));\n})() }}",
+              "value": "={{ (() => {\n  const { temas, huboCita } = $('Llega un mensaje').item.json.body;\n  const elegidos = temas.filter(t => $json.peticiones.some(p => p.clave === t.clave));\n  const utiles = elegidos.filter(t => !t.soloSiNoHayOtro);\n  const finales = utiles.length\n    ? utiles\n    : elegidos.length ? elegidos.slice(0, 1) : temas.filter(t => t.clave === 'sin_dato');\n  if (!huboCita || finales.some(t => t.clave === 'cita')) return finales;\n  return finales.map(t => ({ ...t, texto: t.trasCita || t.texto }));\n})() }}",
               "type": "array"
             }
           ]
@@ -133,7 +133,7 @@
       "position": [1320, -200],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ {\n  respuesta: [\n    ...$json.temas.map(t => t.texto),\n    ...($json.temas.some(t => t.clave === 'sin_dato') ? [] : new Set($json.temas.map(t => t.nota).filter(Boolean)))\n  ].join('\\n\\n'),\n  peticiones: $('Leer las peticiones').item.json.peticiones\n} }}",
+        "responseBody": "={{ {\n  respuesta: [\n    $('Llega un mensaje').item.json.body.avisoCitas,\n    ...$json.temas.map(t => t.texto),\n    ...($json.temas.some(t => t.clave === 'sin_dato') ? [] : new Set($json.temas.map(t => t.nota).filter(Boolean)))\n  ].join('\\n\\n'),\n  peticiones: $('Leer las peticiones').item.json.peticiones\n} }}",
         "options": {}
       }
     },

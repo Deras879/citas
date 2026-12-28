@@ -4,9 +4,9 @@ Un bot que atiende a los clientes de un taller de bicicletas, les gestiona las c
 
 Es un proyecto de demostración: el taller, sus precios y sus clientes son inventados.
 
-De momento el bot contesta quién es el negocio, su horario, su dirección y sus precios. Las citas aún no están hechas. El producto y cómo se reparte están en [docs/plan.md](docs/plan.md).
+De momento el bot contesta quién es el negocio, su horario, su dirección y sus precios. La agenda ya guarda citas y aplica sus reglas, pero el bot aún no la usa. El producto y cómo se reparte están en [docs/plan.md](docs/plan.md).
 
-![El chat en un ordenador, con el horario del taller](docs/capturas/issue-1/escritorio.png)
+![El chat en un ordenador, con el horario del taller](docs/capturas/issue-2/escritorio.png)
 
 ## Arrancarlo
 
@@ -27,6 +27,7 @@ La primera vez instala n8n 2.50.20 en `~/.cache/n8n-2.50.20`, fuera del proyecto
 | Variable        | Para qué                                           | Si no se pone            |
 | --------------- | -------------------------------------------------- | ------------------------ |
 | `PUERTO`        | Puerto del chat. Si está ocupado se usa otro libre | `3000`                   |
+| `AGENDA`        | Archivo donde se guardan las citas                 | `agenda.sqlite`          |
 | `FICHA`         | Ruta de la ficha del negocio                       | `ficha.json`             |
 | `MODELO_URL`    | Dirección de Ollama                                | `http://127.0.0.1:11434` |
 | `MODELO_NOMBRE` | Modelo de Ollama                                   | `qwen3.5:9b`             |
@@ -57,7 +58,7 @@ El dibujo de la rueda está aparte, en `web/rueda.svg`.
 navegador -> servidor (src/servidor.ts) -> n8n (n8n/bot.json) -> modelo (Ollama)
 ```
 
-El servidor pasa a n8n el mensaje y la lista de cosas que el bot sabe contestar, cada una con su texto ya escrito a partir de la ficha (`src/temas.ts`). El flujo pide al modelo que elija cuáles responden al mensaje y devuelve esos textos. El modelo nunca escribe al cliente, así que no puede inventarse un precio ni decir que hay una cita.
+El servidor pasa a n8n el mensaje y la lista de cosas que el bot sabe contestar, cada una con su texto ya escrito a partir de la ficha (`src/temas.ts`). El flujo pide al modelo que elija cuáles responden al mensaje y devuelve esos textos. El modelo nunca escribe al cliente, así que no puede inventarse un precio ni decir que hay una cita. Por si no entiende que le piden una, todas las respuestas empiezan avisando de que no se ha apuntado, cambiado ni cancelado nada.
 
 El chat se puede usar sin la página:
 
@@ -69,6 +70,39 @@ curl http://127.0.0.1:3000/api/chat -H "content-type: application/json" \
 Contesta `{"respuesta": "…"}`. Si algo falla, contesta `{"error": "…"}` con un texto que se puede enseñar al cliente; como mucho tarda 70 segundos.
 
 El flujo se cambia en `n8n/bot.json`. Cada ejecución lo importa y lo publica en una carpeta de n8n temporal que se borra al cerrar, y el editor de n8n está apagado. n8n solo escucha en `127.0.0.1` y no envía telemetría.
+
+## La agenda
+
+Guarda citas, clientes y avisos en un archivo de SQLite (`src/agenda.ts`), con el [módulo que trae Node](https://nodejs.org/docs/latest-v24.x/api/sqlite.html). Tiene la última palabra: comprueba las reglas y apunta la cita en una misma transacción, así que dos reservas de la misma hora no pueden entrar las dos.
+
+La usan el flujo de n8n y las páginas propias, por una API que solo escucha en `127.0.0.1` y pide una clave en `Authorization: Bearer …`. Hay dos claves: la del flujo, que solo llega a una cita con su código, y la del dueño, que además lee el historial y los avisos. Son nuevas en cada arranque y el navegador no las recibe nunca. n8n tiene la dirección y la suya en `$env.AGENDA_URL` y `$env.AGENDA_CLAVE`.
+
+| Petición               | Clave | Datos                                             | Devuelve                                        |
+| ---------------------- | ----- | ------------------------------------------------- | ----------------------------------------------- |
+| `GET /horas`           | flujo | `servicio`, `fecha`                               | `horas` libres; si no hay, `motivo` y `mensaje` |
+| `POST /citas`          | flujo | `servicio`, `fecha`, `hora`, `nombre`, `telefono` | `codigo` y `cita`                               |
+| `POST /citas/ver`      | flujo | `codigo`, `conversacion`                          | `cita`                                          |
+| `POST /citas/mover`    | flujo | `codigo`, `conversacion`, `fecha`, `hora`         | `cita`                                          |
+| `POST /citas/cancelar` | flujo | `codigo`, `conversacion`                          | `cita`                                          |
+| `POST /avisos`         | flujo | `contacto`, `texto` y, si se sabe, `nombre`       | `guardado`                                      |
+| `GET /avisos`          | dueño |                                                   | `avisos`                                        |
+| `GET /historial`       | dueño | `cita`, para ver solo una                         | `cambios`, del más nuevo al más antiguo         |
+
+- `servicio` es el `id` de la ficha. Las fechas van como `2027-01-07` y las horas como `09:30`, siempre en la hora del negocio, también al cambiar la hora.
+- Las citas empiezan cada 15 minutos desde que se abre, y se dan con 365 días de antelación como mucho.
+- Un «no» trae `motivo`, para el programa, y `error`, un texto que se puede enseñar al cliente: `hora_ocupada`, `hora_pasada`, `demasiado_lejos`, `fuera_de_horario`, `dia_cerrado`, `no_cabe`, `hora_no_ofrecida`, `hora_inexistente`…
+- El código solo se da al reservar. En el archivo se guarda su huella, así que no se puede recuperar.
+- `conversacion` identifica a quien prueba el código. Con 5 códigos equivocados en una conversación hay que esperar 15 minutos. Con 30 en un minuto entre todas, espera todo el mundo hasta que pase ese minuto, también quien trae el código bueno; reservar sigue funcionando.
+
+Para probarla a mano, elige tú las claves (16 caracteres o más). `npm run dev` dice en qué dirección está:
+
+```sh
+AGENDA_CLAVE_FLUJO=clave-de-prueba-flujo AGENDA_CLAVE_DUENO=clave-de-prueba-dueno npm run dev
+
+curl "http://127.0.0.1:PUERTO/horas?servicio=pinchazo&fecha=2027-02-02"   -H "authorization: Bearer clave-de-prueba-flujo"
+```
+
+Si cambias la ficha por la de otro negocio, cambia también `AGENDA`: las citas de uno no valen para el otro.
 
 ## Comprobarlo
 

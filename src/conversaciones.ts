@@ -95,7 +95,12 @@ async function conversaciones(): Promise<number> {
     );
   });
   const todas = async () => {
-    const bot = await arrancarBot({ ficha, modelo, avisar: console.log });
+    const bot = await arrancarBot({
+      ficha,
+      modelo,
+      archivoAgenda: ':memory:',
+      avisar: console.log,
+    });
     const resultados: [string, boolean][] = [];
     for (const caso of casos) resultados.push([caso.nombre, await probar(bot.url, ficha, caso)]);
     console.log('\nResumen');

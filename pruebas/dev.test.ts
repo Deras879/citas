@@ -33,6 +33,7 @@ function lanzarDev(env: NodeJS.ProcessEnv) {
       MODELO_URL: falso.url,
       MODELO_NOMBRE: falso.nombre,
       PUERTO: '0',
+      AGENDA: join(carpeta, 'agenda.sqlite'),
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
