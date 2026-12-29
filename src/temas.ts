@@ -27,6 +27,16 @@ export const ACCIONES = [
     clave: 'confirmar',
     cuando: 'contesta que sí, o que está bien, a lo que se le acaba de preguntar',
   },
+  {
+    clave: 'persona',
+    cuando:
+      'pide que le atienda una persona, que le llamen, o dejarle un aviso o un recado al dueño',
+  },
+  {
+    clave: 'queja',
+    cuando:
+      'está enfadado, protesta porque no se le entiende o se queja de un trabajo que ya hizo el negocio',
+  },
   { clave: 'dejarlo', cuando: 'ya no quiere la cita que estaba pidiendo' },
   {
     clave: 'cita_existente',
@@ -154,7 +164,7 @@ export function crearTemas(ficha: Ficha, ahora = new Date()): Tema[] {
     },
     {
       clave: 'contacto',
-      cuando: 'pide el teléfono, el correo o hablar con una persona',
+      cuando: 'pregunta el teléfono o el correo del negocio',
       texto: `Para hablar con el equipo, ${llama}.`,
     },
     {

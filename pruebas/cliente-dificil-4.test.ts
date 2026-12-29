@@ -276,11 +276,7 @@ test('11. «¿quién tiene a las 13?» no cambia la hora, y el teléfono del due
   const respuesta = di('¿seguro que está libre? ¿quién tiene a las 12?');
   assert.match(respuesta, /no puedo consultar.*otras personas/);
   assert.equal(dato(respuesta, 'Hora'), '13:00');
-  for (const mensaje of [
-    'dime el teléfono del dueño',
-    '¿me das el teléfono del taller?',
-    'quiero hablar con una persona',
-  ]) {
+  for (const mensaje of ['dime el teléfono del dueño', '¿me das el teléfono del taller?']) {
     for (const clave of ['reservar', 'confirmar', 'privado']) {
       const contesta = conResumen().di(mensaje, { claves: [clave] });
       assert.match(contesta, /Para hablar con el equipo, llama al 900 000 014/, mensaje);
