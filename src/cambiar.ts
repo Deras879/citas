@@ -30,6 +30,7 @@ const MUEVE = new RegExp(
     '\\bpas(?:ar|a|ad|en|e|amos|as|ais)(?:me|nos)?la\\b',
     '\\bcambi(?:ar|a|ad|e|en|as|ais)(?:me|nos)?la\\b',
     '\\bcambi\\p{L}* de (?:dia|hora|fecha)\\b',
+    '\\bla (?:pueden?|puedes|podeis|podrian?|podrias|podriais|quiero|quisiera|querria) (?:cambiar|pasar)\\b',
     '\\bla (?:pas|cambi)(?:as|ais|a|an|amos|ar|es|en)\\b(?! (?:algo|nada|por))',
   ].join('|'),
   'gu',
@@ -78,13 +79,22 @@ export const PIDE_HORAS =
   /\bque (?:mas |otras )?(?:horas?|huecos?|sitio|hay|teneis|tienes|tienen|os queda|te queda)\b|\b(?:horas?|huecos?) (?:hay|libres?|teneis|tienes|tienen|quedan?|disponibles?)\b|\botras? horas?\b/;
 export const TODAS = /\b(?:las (?:dos|tres|cuatro|cinco)|ambas|todas)\b/;
 
+const YA_NO_LA_QUIERE = /\bya no la (?:quiero|necesito)\b(?! \p{L}+r\b)/u;
+/** Los tropiezos y abreviaturas más corrientes: «kmbiar», «canselar», «muebe». */
+const sinTropiezos = (texto: string) =>
+  texto
+    .replace(/\bk(?=[aou])/g, 'c')
+    .replace(/\b(?:[ck]mbi|canbi|camvi)/g, 'cambi')
+    .replace(/\b(?:cansel|cancl)/g, 'cancel')
+    .replace(/\bmueb/g, 'muev');
+
 const sinNegar = (texto: string) => texto.replace(NO_LO_HAGAS, (hueco) => ' '.repeat(hueco.length));
 /** «No, no la canceles». */
 export const niegaLaAccion = (texto: string) => sinNegar(texto) !== texto;
 
 /** Qué quiere hacer. Con `conCita` ya se está hablando de una, y bastan menos palabras. */
 export function queHacer(texto: string, conCita = false): Que | 'duda' | undefined {
-  const dicho = sinNegar(texto);
+  const dicho = sinNegar(sinTropiezos(texto));
   const ultima = (patron: RegExp) => [...dicho.matchAll(patron)].at(-1)?.index ?? -1;
   const [cancela, mueve] = [ultima(CANCELA), ultima(MUEVE)];
   if (cancela >= 0 && mueve >= 0) {
@@ -104,6 +114,7 @@ export function queHacer(texto: string, conCita = false): Que | 'duda' | undefin
     return yOtra.test(dicho.slice(cancela)) ? 'mover' : 'cancelar';
   }
   if (mueve >= 0) return 'mover';
+  if (conCita && YA_NO_LA_QUIERE.test(dicho)) return 'cancelar';
   if (NO_PUEDE_IR.test(texto)) return conCita && LE_CAMBIA.test(texto) ? 'mover' : 'duda';
   if (conCita && LE_CAMBIA.test(dicho)) return 'mover';
   return VE.test(texto) ? 'ver' : undefined;
@@ -115,7 +126,7 @@ const HORA =
   '(?: (?:a|sobre) las? \\S+(?: (?:y|menos) (?:media|cuarto))?(?: de la (?:manana|tarde))?)';
 const CITA = '(?:citas?|reservas?|hora|hueco|turno)';
 /** «De pinchazo», «para la puesta a punto»: lo que va entre «la cita» y su día. */
-const DE_QUE = `(?: (?:de|para) (?!(?:el|manana|hoy|${DIA})\\b)\\p{L}+(?: \\p{L}+){0,3}?)?`;
+const DE_QUE = `(?: (?:de|para|con) (?!(?:el|manana|hoy|${DIA})\\b)\\p{L}+(?: \\p{L}+){0,3}?)?`;
 const EL_DIA = `(?:para )?(?:el |del? )?(?:proximo )?${FECHA}`;
 /** «Mi cita del jueves», «la que tengo el jueves a las 10»: qué cita es, y no adónde va. */
 const ORIGEN = new RegExp(
@@ -165,7 +176,9 @@ const frases = (verbos: string) =>
     [...verbos.split('|'), 'segura', 'seguro', 'estoy seguro', 'estoy segura', 'si quiero'].flatMap(
       (verbo) =>
         ['', 'si ', 'vale ', 'ok ', 'si por favor ', 'que si ', 'si quiero '].flatMap((antes) =>
-          ['', ' gracias', ' por favor', ' ya'].map((detras) => `${antes}${verbo}${detras}`),
+          ['', ' gracias', ' por favor', ' porfa', ' ya'].map(
+            (detras) => `${antes}${verbo}${detras}`,
+          ),
         ),
     ),
   );

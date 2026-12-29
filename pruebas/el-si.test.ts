@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { esSi } from '../src/lectura.ts';
 import { DE_ANA, empezar, peluqueria, TODO } from './charla.ts';
 
-/** Reservar es lo único que no se puede deshacer desde el chat. */
+/** Un sí que no lo era deja apuntada una cita que nadie quería. */
 const SIES =
   'sí|si|SI|Sí.|¡Sí!|vale|ok|de acuerdo|perfecto|correcto|claro que sí|confirmo|resérvala|sí, resérvala|ahora sí|vale, perfecto|vale, listo|me va bien|sí, gracias|vale, muchas gracias|sí, por favor|buenísimo|👍|👍🏽|✅';
 

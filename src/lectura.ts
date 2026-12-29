@@ -987,7 +987,7 @@ export function leer(
 
 /**
  * Lo único que reserva: estas frases enteras, tal cual, con un «gracias» o un «por favor» detrás
- * como mucho. No se juzga ninguna otra: una cita no se puede deshacer desde el chat, y preguntar
+ * como mucho. No se juzga ninguna otra: deshacer una cita cuesta más que preguntar, y preguntar
  * otra vez no cuesta nada. Para admitir otra frase hay que escribirla aquí.
  */
 const SIES = new Set(
@@ -1003,7 +1003,9 @@ const SIES = new Set(
   ]
     .join('|')
     .split('|')
-    .flatMap((si) => ['', ' gracias', ' muchas gracias', ' por favor'].map((fin) => si + fin)),
+    .flatMap((si) =>
+      ['', ' gracias', ' muchas gracias', ' por favor', ' porfa'].map((fin) => si + fin),
+    ),
 );
 
 export function esSi(mensaje: string): boolean {

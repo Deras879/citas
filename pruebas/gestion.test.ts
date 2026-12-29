@@ -55,6 +55,8 @@ test('mover se resuelve en dos mensajes: el que lo pide todo y el sí', () => {
     ['mi código es {c}, ¿me la pasas al 10 a la misma hora?', '2027-02-10 10:00'],
     ['en vez de cancelarla quiero moverla al viernes a las 9:30, {c}', '2027-02-05 09:30'],
     ['cancela mi cita {c} y ponme otra el viernes a las 13:00', '2027-02-05 13:00'],
+    ['hola kiero kmbiar la cita {c} xa el viernes x la mañana a las 9:30', '2027-02-05 09:30'],
+    ['{c} viernes a las 12', '2027-02-05 12:00'],
     ['el jueves no puedo ir, mueve la cita {c} al martes 9 a las 13:15', '2027-02-09 13:15'],
   ] as const) {
     for (const clave of CLAVES) {
@@ -354,7 +356,11 @@ test('una cita que ya ha pasado o ya está cancelada se dice, y no se cambia', (
 });
 
 test('solo cambia el día y la hora: para el nombre o el servicio dice a quién llamar', () => {
-  for (const mensaje of ['quiero cambiar el nombre', 'me he equivocado de teléfono']) {
+  for (const mensaje of [
+    'quiero cambiar el nombre',
+    'me he equivocado de teléfono',
+    'mejor unos frenos',
+  ]) {
     const { di, codigo } = conCita();
     di(codigo);
     assert.match(

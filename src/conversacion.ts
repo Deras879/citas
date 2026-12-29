@@ -407,7 +407,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     const texto = normalizar(limpio);
     const [codigo, ...mas] = codigos;
     if (codigo && codigo !== gestion?.suya?.codigo) {
-      const pide = queHacer(texto, true);
+      const pide = queHacer(texto.replaceAll('(codigo)', ' '), true);
       const previa = gestion?.suya ? undefined : gestion;
       const nueva: Gestion = {
         // «Mi código es …», tras pedir que se mueva, no es pedir que se enseñe.
@@ -415,11 +415,13 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
         dichos: [...(previa?.dichos ?? []), limpio],
       };
       if (!pide) nueva.que = previa?.que;
+      // «La cita (código), para el viernes»: no dice «mover», pero dice adónde.
+      const sinDecirlo = !nueva.que && pide !== 'duda';
       sesion.gestion = nueva;
       const aviso = mas.length
         ? `Vamos de una en una: al terminar con esta, ${segun('dime', 'dígame')} otra vez el código de la siguiente.\n\n`
         : '';
-      return aviso + abrir(sesion, nueva, codigo);
+      return aviso + abrir(sesion, nueva, codigo, sinDecirlo);
     }
     if (mal) {
       sesion.gestion ??= { que: 'ver', dichos: [limpio] };
@@ -432,7 +434,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
   }
 
   /** La única puerta a una cita que no se ha reservado aquí: su código. */
-  function abrir(sesion: Sesion, gestion: Gestion, codigo: string): string {
+  function abrir(sesion: Sesion, gestion: Gestion, codigo: string, sinDecirlo = false): string {
     let cita: Cita;
     try {
       cita = agenda.ver({ codigo, conversacion: sesion.clave });
@@ -451,6 +453,9 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     }
     const suya = { codigo, cita };
     conocer(sesion, [...conocidas(sesion).filter((una) => una.codigo !== codigo), suya]);
+    if (sinDecirlo && gestion.dichos.some((dicho) => apuntaAlgo(gestion, suya, dicho))) {
+      gestion.que = 'mover';
+    }
     return empezarCon(sesion, gestion, suya);
   }
 
@@ -742,6 +747,9 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     if (hablaDeOtros(mensaje, { propias, suyos, toca: Boolean(queHacer(texto)) })) {
       return que ? `${deOtros()}\n\n${repasar(gestion, suya)}` : deOtros();
     }
+    if (quiereOtroServicio(texto, suya)) {
+      return que ? `${soloDiaYHora()}\n\n${repasar(gestion, suya)}` : soloDiaYHora();
+    }
     if (pideOtraNueva(texto, entendido) && (OTRA_MAS.test(texto) || !que)) {
       sesion.gestion = undefined;
       return que ? `${sigue}\n\n${contestar(sesion, mensaje, entendido, false)}` : undefined;
@@ -773,7 +781,8 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     const niega = /^(?:(?:pues|ah|uy|ay|bueno|perdon|espera|mira)[ ,.]+)*no\b/.test(texto);
     // «Me lo he pensado mejor» lleva un «mejor», pero no pide moverla.
     const dicha = queHacer(texto);
-    const claramente = dicha === 'mover' || dicha === 'cancelar' ? dicha : undefined;
+    const claramente =
+      dicha === 'mover' || dicha === 'cancelar' ? dicha : pide === 'cancelar' ? pide : undefined;
     const cambiaDeAccion = claramente && claramente !== que;
     const momento = apuntaAlgo(gestion, suya, mensaje);
     const loDeja =
@@ -832,6 +841,13 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     } else if (pregunta && claves.has('sin_dato') && !informado.length) partes.push(algoMas());
     return [...partes, ...cambios.filter(Boolean), paso].join('\n\n');
   }
+
+  /** «Mejor una puesta a punto», «frenos en vez del pinchazo», sobre una cita que ya existe. */
+  const quiereOtroServicio = (texto: string, { cita }: Hecha) =>
+    /\b(?:en vez|en lugar|mejor|sino)\b/.test(texto) &&
+    !PREGUNTA.test(texto) &&
+    !OTRA_MAS.test(texto) &&
+    serviciosQueridos(texto).quiere.some((id) => id !== cita.servicio.id);
 
   /** «La del viernes», cuando se está con la del jueves y también tiene una el viernes. */
   function senalaOtra(sesion: Sesion, suya: Hecha, texto: string): boolean {
@@ -945,7 +961,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
   const codigoMalEscrito = () =>
     `Ese código no está bien escrito: son diez letras y números, en dos grupos de cinco, y nunca lleva la O, la I, la L, la U, la V, el 0 ni el 1. ${segun('Míralo', 'Mírelo')} otra vez. No he cambiado ni cancelado nada.`;
   const soloDiaYHora = () =>
-    `Desde aquí solo puedo cambiar el día y la hora, así que no he cambiado nada. Para el nombre, el teléfono o el servicio, ${llama}.`;
+    `Desde aquí solo puedo cambiar el día y la hora, así que no he cambiado nada. Para el nombre o el teléfono, ${llama}. Si ${segun('quieres', 'quiere')} otro servicio, ${segun('pídeme', 'pídame')} una cita nueva y después ${segun('cancela', 'cancele')} esta.`;
 
   function contestar(
     sesion: Sesion,
@@ -1134,6 +1150,8 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
           (OTRA_MAS.test(texto) && (claves.has('reservar') || pideCita)) ||
           (pideCita && (daDatos || Boolean(entendido.servicio))));
       const noLeVale = NO_LE_VALE.test(texto) && !servicioPreguntado && !nombraOtro;
+      if (!sesion.porReservar.length && quiereOtroServicio(sinSuNombre, hecha))
+        return soloDiaYHora();
       if (quiereOtra) siguiente = empezarOtra(sesion, hecha, sinSuNombre, leido);
       else if (noLeVale) return cambiarLaHecha(sesion, mensaje);
       // «¿Y puede ser una hora más tarde?» se cuenta desde la que tiene.
@@ -1153,7 +1171,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
           if (tocaCita && pregunta && PREGUNTA_SI_YA.test(texto)) return yaReservada(sesion, hecha);
           if (tocaCita || (daDatos && !pideLaSuya)) return cambiarLaHecha(sesion, mensaje);
           const porLaSuya = pideLaSuya || /\b(?:mis?|me|tengo|ya esta)\b/.test(texto);
-          return sobreOtra && !porLaSuya
+          return sobreOtra && !porLaSuya && /cita|reserva|hora|quien/.test(texto)
             ? `${yaReservada(sesion, hecha)}\n\n${soloLaDeAqui()}`
             : `${yaReservada(sesion, hecha)}${loQueFalta(sesion)}`;
         }
