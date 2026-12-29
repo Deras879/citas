@@ -8,6 +8,10 @@ El bot contesta dudas con los datos del negocio, reserva citas en la agenda y, c
 
 ![El chat en un ordenador: el cliente da su código y otra hora, el bot repite de qué día a qué día va la cita, y la mueve cuando dice que sí](docs/capturas/issue-4/escritorio-mover.png)
 
+El dueño lo ve todo en una página, que se pone al día sola:
+
+![La página del dueño: una rueda de bicicleta que es el reloj del día, la siguiente cita en grande, un aviso sin atender y las citas de hoy](docs/capturas/issue-6/escritorio-hoy.png)
+
 ## Arrancarlo
 
 Hace falta:
@@ -22,15 +26,16 @@ npm ci
 npm run dev
 ```
 
-La primera vez instala n8n 2.50.20 en `~/.cache/n8n-2.50.20`, fuera del proyecto, y eso tarda varios minutos. Las siguientes veces la espera depende del equipo: suele ir de medio minuto a dos minutos. Al final dice qué dirección abrir, normalmente `http://127.0.0.1:3000`. Con Ctrl+C se cierra todo.
+La primera vez instala n8n 2.50.20 en `~/.cache/n8n-2.50.20`, fuera del proyecto, y eso tarda varios minutos. Las siguientes veces la espera depende del equipo: suele ir de medio minuto a dos minutos. Al final dice qué dirección abrir, normalmente `http://127.0.0.1:3000`. La página del dueño está en la misma dirección, en `/dueno`. Con Ctrl+C se cierra todo.
 
-| Variable        | Para qué                                           | Si no se pone            |
-| --------------- | -------------------------------------------------- | ------------------------ |
-| `PUERTO`        | Puerto del chat. Si está ocupado se usa otro libre | `3000`                   |
-| `AGENDA`        | Archivo donde se guardan las citas                 | `agenda.sqlite`          |
-| `FICHA`         | Ruta de la ficha del negocio                       | `ficha.json`             |
-| `MODELO_URL`    | Dirección de Ollama                                | `http://127.0.0.1:11434` |
-| `MODELO_NOMBRE` | Modelo de Ollama                                   | `qwen3.5:9b`             |
+| Variable        | Para qué                                           | Si no se pone                               |
+| --------------- | -------------------------------------------------- | ------------------------------------------- |
+| `CLAVE_DUENO`   | Clave de la página del dueño, de 8 letras o más    | Una nueva cada vez, que se dice al arrancar |
+| `PUERTO`        | Puerto del chat. Si está ocupado se usa otro libre | `3000`                                      |
+| `AGENDA`        | Archivo donde se guardan las citas                 | `agenda.sqlite`                             |
+| `FICHA`         | Ruta de la ficha del negocio                       | `ficha.json`                                |
+| `MODELO_URL`    | Dirección de Ollama                                | `http://127.0.0.1:11434`                    |
+| `MODELO_NOMBRE` | Modelo de Ollama                                   | `qwen3.5:9b`                                |
 
 ## Cambiar de negocio
 
@@ -125,11 +130,26 @@ Contesta `{"respuesta": "…"}`. Si algo falla, contesta `{"error": "…"}` con 
 
 El flujo se cambia en `n8n/bot.json`. Cada ejecución lo importa y lo publica en una carpeta de n8n temporal que se borra al cerrar, y el editor de n8n está apagado. n8n solo escucha en `127.0.0.1` y no envía telemetría.
 
+## La página del dueño
+
+En `/dueno`, con la clave de `CLAVE_DUENO`:
+
+- Arriba, la siguiente cita y cuántos avisos hay sin atender. La rueda es el reloj del día: la parte ancha es cuando se abre, cada cita ocupa su trozo y la siguiente va en amarillo.
+- Las citas de hoy o de la semana, con servicio, hora, nombre y teléfono. Con las flechas se ven las semanas siguientes.
+- Los avisos, con lo que pide el cliente, su contacto y la conversación. Se marcan como atendidos y se pueden devolver a pendientes. Si el cliente vuelve a escribir sobre un aviso atendido, vuelve a estar pendiente.
+- Las reservas, los cambios de hora y las cancelaciones de los últimos siete días, 40 como mucho.
+
+Lo que pasa en el chat aparece sin recargar. Si se pierde la conexión, la página lo dice, deja a la vista lo que había y vuelve a probar.
+
+La sesión dura 30 días o hasta que se cierre el programa. Se guarda en una cookie que el código de la página no puede leer, y sin ella el servidor no da ningún dato. Con diez claves equivocadas en un minuto hay que esperar. Todo escucha solo en `127.0.0.1`: para abrirla desde otro aparato haría falta publicarla con HTTPS, y eso no está hecho.
+
+Cómo se ve y por qué está en [DESIGN.md](DESIGN.md). El servidor está en `src/dueno.ts` y la página, en `web/dueno.*`, `web/reloj.js`, `web/listas.js` y `web/fechas.js`.
+
 ## La agenda
 
 Guarda citas, clientes y avisos en un archivo de SQLite (`src/agenda.ts`), con el [módulo que trae Node](https://nodejs.org/docs/latest-v24.x/api/sqlite.html). Tiene la última palabra: comprueba las reglas y apunta la cita en una misma transacción, así que dos reservas de la misma hora no pueden entrar las dos.
 
-La usan el flujo de n8n y las páginas propias, por una API que solo escucha en `127.0.0.1` y pide una clave en `Authorization: Bearer …`. Hay dos claves: la del flujo, que solo llega a una cita con su código, y la del dueño, que además lee el historial y los avisos. Son nuevas en cada arranque y el navegador no las recibe nunca. n8n tiene la dirección y la suya en `$env.AGENDA_URL` y `$env.AGENDA_CLAVE`.
+El flujo de n8n la usa por una API que solo escucha en `127.0.0.1` y pide una clave en `Authorization: Bearer …`. Hay dos claves: la del flujo, que solo llega a una cita con su código, y la del dueño, que además lee el historial y los avisos. Son nuevas en cada arranque, el navegador no las recibe nunca y no tienen que ver con la de la página del dueño. n8n tiene la dirección y la suya en `$env.AGENDA_URL` y `$env.AGENDA_CLAVE`.
 
 | Petición               | Clave | Datos                                                                    | Devuelve                                        |
 | ---------------------- | ----- | ------------------------------------------------------------------------ | ----------------------------------------------- |
@@ -162,11 +182,11 @@ Si cambias la ficha por la de otro negocio, cambia también `AGENDA`: las citas 
 
 ## Comprobarlo
 
-| Orden                    | Qué hace                                                                                                                              |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run lint`           | Estilo y tipos                                                                                                                        |
-| `npm run test`           | Pruebas, con n8n de verdad y un modelo falso de respuestas fijas                                                                      |
-| `npm run build`          | Compila a `dist/`                                                                                                                     |
-| `npm run conversaciones` | Conversaciones con n8n y el modelo real, tres veces cada una. Comprueba lo que se dijo y las citas y avisos que quedaron en la agenda |
+| Orden                    | Qué hace                                                                                                                                                        |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`           | Estilo y tipos                                                                                                                                                  |
+| `npm run test`           | Pruebas, con n8n de verdad y un modelo falso de respuestas fijas. Las de navegador (`pruebas/pagina-dueno.test.ts`) usan el Edge o el Chrome que haya instalado |
+| `npm run build`          | Compila a `dist/`                                                                                                                                               |
+| `npm run conversaciones` | Conversaciones con n8n y el modelo real, tres veces cada una. Comprueba lo que se dijo y las citas y avisos que quedaron en la agenda                           |
 
 `npm run conversaciones -- de-golpe` ejecuta un solo caso. Los casos están en `src/casos.ts` y ocurren siempre el lunes 1 de febrero de 2027 a mediodía, para que «el lunes» o «mañana» sean los mismos cada vez. `{código}`, en el mensaje de un caso, es el de la cita que ese cliente ya tenía. Tres de ellos usan la ficha de una peluquería, `pruebas/ficha-peluqueria.json`.

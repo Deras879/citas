@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { abrirBase, deUnaVez } from './base.ts';
 import { crearCodigo, crearFreno, huellaDe } from './codigos.ts';
 import type { Ficha } from './ficha.ts';
-import { aHora, aMinutos, crearReloj, type Momento, tramosDe } from './horas.ts';
+import { aHora, aMinutos, crearReloj, DIA_MS, type Momento, tramosDe } from './horas.ts';
 import { type Motivo, Rechazo } from './rechazo.ts';
 
 /** Las citas empiezan cada tantos minutos desde que se abre. */
@@ -11,6 +11,10 @@ const PASO_MINUTOS = 15;
 const ANTELACION_DIAS = 365;
 /** Lo que cabe en un aviso al que se le va añadiendo. */
 const LARGO_DEL_MOTIVO = 4000;
+/** Lo que se considera reciente en la página del dueño, y cuánto se enseña como mucho. */
+const RECIENTE_DIAS = 7;
+const MAXIMO_CAMBIOS = 40;
+const MAXIMO_ATENDIDOS = 10;
 
 export type Cita = Momento & {
   servicio: { id: string; nombre: string };
@@ -47,6 +51,21 @@ export type Aviso = {
   motivo: string;
   /** Lo último que se habló, para no tener que volver a preguntar. */
   frases: Frase[];
+};
+export type AvisoDelPanel = Aviso & {
+  /** Sube cada vez que el cliente añade algo o insiste. */
+  version: number;
+  /** Ya se atendió una vez y después el cliente añadió algo. */
+  ampliado: boolean;
+};
+/** Todo lo que enseña la página del dueño. */
+export type Panel = {
+  ahora: Momento;
+  /** Las activas, desde el lunes de esta semana. */
+  citas: (Omit<Cita, 'servicio' | 'estado'> & { id: number; servicio: string })[];
+  pendientes: AvisoDelPanel[];
+  atendidos: AvisoDelPanel[];
+  cambios: (Cambio & { id: number })[];
 };
 export type Frase = { quien: 'cliente' | 'bot'; texto: string };
 type AvisoNuevo = {
@@ -91,6 +110,14 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
   const { enNegocio, instanteDe } = crearReloj(ficha.zonaHoraria);
   const base = abrirBase(archivo);
   const freno = crearFreno(ahora);
+  const oyentes = new Set<() => void>();
+
+  /** Todo lo que escribe pasa por aquí, para que la página del dueño se entere. */
+  function escribir<T>(hacer: () => T): T {
+    const resultado = deUnaVez(base, hacer);
+    for (const oyente of oyentes) oyente();
+    return resultado;
+  }
 
   function servicioDe(id: string) {
     const servicio = ficha.servicios.find((uno) => uno.id === id);
@@ -104,7 +131,7 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
     if (fecha < enNegocio(ahora()).fecha) {
       return new Rechazo('hora_pasada', 'Ese día ya ha pasado.');
     }
-    const ultimo = enNegocio(ahora() + ANTELACION_DIAS * 24 * 60 * 60_000).fecha;
+    const ultimo = enNegocio(ahora() + ANTELACION_DIAS * DIA_MS).fecha;
     if (fecha > ultimo) {
       return new Rechazo(
         'demasiado_lejos',
@@ -220,6 +247,55 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
       .run(cita, tipo, ahora(), antes, despues);
   }
 
+  const momento = (instante: number | null) => (instante === null ? null : enNegocio(instante));
+
+  function leerCambios(donde: string, valor: number | null, maximo = -1): Panel['cambios'] {
+    const filas = base
+      .prepare(
+        `SELECT cambios.id, cita_id, servicio, nombre, telefono, tipo, cuando, antes, despues
+         FROM cambios
+         JOIN citas ON citas.id = cita_id
+         JOIN clientes ON clientes.id = cliente_id
+         WHERE ${donde}
+         ORDER BY cambios.id DESC LIMIT ?`,
+      )
+      .all(valor, maximo) as (Pick<FilaCita, 'id' | 'servicio' | 'nombre' | 'telefono'> & {
+      cita_id: number;
+      tipo: Cambio['tipo'];
+      cuando: number;
+      antes: number | null;
+      despues: number | null;
+    })[];
+    return filas.map(({ id, cita_id, servicio, nombre, telefono, ...cambio }) => ({
+      id,
+      cita: { id: cita_id, servicio, nombre, telefono },
+      tipo: cambio.tipo,
+      cuando: enNegocio(cambio.cuando),
+      antes: momento(cambio.antes),
+      despues: momento(cambio.despues),
+    }));
+  }
+
+  function leerAvisos(donde = 'true', maximo = -1): AvisoDelPanel[] {
+    const filas = base
+      .prepare(
+        `SELECT id, cuando, nombre, contacto, motivo, frases, version, atendido FROM avisos
+         WHERE ${donde} ORDER BY avisos.cuando DESC, id DESC LIMIT ?`,
+      )
+      .all(maximo) as (Omit<Aviso, 'cuando' | 'frases'> & {
+      cuando: number;
+      frases: string;
+      version: number;
+      atendido: number | null;
+    })[];
+    return filas.map(({ atendido, ...fila }) => ({
+      ...fila,
+      cuando: enNegocio(fila.cuando),
+      frases: JSON.parse(fila.frases) as Frase[],
+      ampliado: atendido !== null && atendido !== fila.version,
+    }));
+  }
+
   /** La cita que se está moviendo no le quita sitio a la hora nueva. */
   const idDe = (codigo: string | undefined) =>
     codigo === undefined ? 0 : (buscar('huella', huellaDe(codigo))?.id ?? 0);
@@ -261,7 +337,7 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
       cita: Cita;
     } {
       const servicio = servicioDe(pedido.servicio);
-      return deUnaVez(base, () => {
+      return escribir(() => {
         const pega = pegaDeLaHora(pedido, servicio.duracionMinutos);
         if (pega) throw pega;
         const { nombre, telefono } = pedido;
@@ -290,7 +366,7 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
     },
 
     mover(llave: Llave, destino: Momento): Cita {
-      return deUnaVez(base, () => {
+      return escribir(() => {
         const cita = conCodigo(llave);
         exigirPendiente(cita);
         // Mientras el servicio exista manda la ficha. Si se quitó, vale lo que se reservó.
@@ -314,7 +390,7 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
 
     /** Repetirlo no hace nada más: quien no supo si llegó la primera vez puede insistir. */
     cancelar(llave: Llave): Cita {
-      return deUnaVez(base, () => {
+      return escribir(() => {
         const cita = conCodigo(llave);
         if (cita.estado === 'activa') {
           exigirPendiente(cita);
@@ -327,35 +403,13 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
 
     /** Del cambio más nuevo al más antiguo; de todas las citas o de una. */
     historial(cita?: number): Cambio[] {
-      const filas = base
-        .prepare(
-          `SELECT cita_id, servicio, nombre, telefono, tipo, cuando, antes, despues
-           FROM cambios
-           JOIN citas ON citas.id = cita_id
-           JOIN clientes ON clientes.id = cliente_id
-           WHERE cita_id = coalesce(?, cita_id)
-           ORDER BY cambios.id DESC`,
-        )
-        .all(cita ?? null) as (Pick<FilaCita, 'servicio' | 'nombre' | 'telefono'> & {
-        cita_id: number;
-        tipo: Cambio['tipo'];
-        cuando: number;
-        antes: number | null;
-        despues: number | null;
-      })[];
-      const momento = (instante: number | null) => (instante === null ? null : enNegocio(instante));
-      return filas.map(({ cita_id: id, servicio, nombre, telefono, ...cambio }) => ({
-        cita: { id, servicio, nombre, telefono },
-        tipo: cambio.tipo,
-        cuando: enNegocio(cambio.cuando),
-        antes: momento(cambio.antes),
-        despues: momento(cambio.despues),
-      }));
+      const cambios = leerCambios('cita_id = coalesce(?, cita_id)', cita ?? null);
+      return cambios.map(({ id: _, ...cambio }) => cambio);
     },
 
     dejarAviso({ nombre, contacto, motivo, frases = [], conversacion }: AvisoNuevo): void {
       const suya = conversacion && createHash('sha256').update(conversacion).digest('hex');
-      deUnaVez(base, () => {
+      escribir(() => {
         const previo = suya
           ? (base.prepare('SELECT id, motivo FROM avisos WHERE conversacion = ?').get(suya) as
               | { id: number; motivo: string }
@@ -368,7 +422,7 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
           base
             .prepare(
               `UPDATE avisos SET cuando = ?, nombre = coalesce(?, nombre), contacto = ?, motivo = ?,
-               frases = ? WHERE id = ?`,
+               frases = ?, version = version + 1 WHERE id = ?`,
             )
             .run(...datos, previo.id);
         } else {
@@ -384,17 +438,65 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
 
     /** Primero lo último que se ha dejado o añadido. */
     avisos(): Aviso[] {
+      return leerAvisos().map(({ version: _, ampliado: __, ...aviso }) => aviso);
+    },
+
+    /**
+     * Marca el aviso como atendido, o lo devuelve a pendientes. `version` es la que leyó el dueño:
+     * si el cliente ha añadido algo desde entonces no se marca, para que no se quede sin leer.
+     */
+    atender(id: number, version: number, atendido: boolean): void {
+      escribir(() => {
+        const aviso = base.prepare('SELECT version FROM avisos WHERE id = ?').get(id) as
+          | { version: number }
+          | undefined;
+        if (!aviso) throw new Rechazo('aviso_desconocido', 'Ese aviso ya no existe.');
+        if (atendido && aviso.version !== version) {
+          throw new Rechazo(
+            'aviso_cambiado',
+            'El cliente acaba de añadir algo a este aviso. Léelo antes de marcarlo.',
+          );
+        }
+        base
+          .prepare('UPDATE avisos SET atendido = ? WHERE id = ?')
+          .run(atendido ? version : null, id);
+      });
+    },
+
+    panel(): Panel {
+      const hoy = enNegocio(ahora());
+      const medianoche = Date.parse(`${hoy.fecha}T00:00:00Z`);
+      const desdeElLunes = (new Date(medianoche).getUTCDay() + 6) % 7;
+      const lunes = new Date(medianoche - desdeElLunes * DIA_MS).toISOString().slice(0, 10);
       const filas = base
         .prepare(
-          `SELECT id, cuando, nombre, contacto, motivo, frases FROM avisos
-           ORDER BY avisos.cuando DESC, id DESC`,
+          `SELECT citas.id, servicio, inicio, fin, nombre, telefono
+           FROM citas JOIN clientes ON clientes.id = cliente_id
+           WHERE estado = 'activa' AND inicio >= ? ORDER BY inicio`,
         )
-        .all() as (Omit<Aviso, 'cuando' | 'frases'> & { cuando: number; frases: string })[];
-      return filas.map((fila) => ({
-        ...fila,
-        cuando: enNegocio(fila.cuando),
-        frases: JSON.parse(fila.frases) as Frase[],
-      }));
+        .all(instanteDe({ fecha: lunes, hora: '00:00' }).instante) as Omit<
+        FilaCita,
+        'servicio_id' | 'estado'
+      >[];
+      return {
+        ahora: hoy,
+        citas: filas.map(({ inicio, fin, ...cita }) => ({
+          ...cita,
+          ...enNegocio(inicio),
+          termina: enNegocio(fin).hora,
+        })),
+        pendientes: leerAvisos('atendido IS NOT version'),
+        atendidos: leerAvisos('atendido = version', MAXIMO_ATENDIDOS),
+        cambios: leerCambios('cuando > ?', ahora() - RECIENTE_DIAS * DIA_MS, MAXIMO_CAMBIOS),
+      };
+    },
+
+    /** Llama a `oyente` cada vez que se guarda algo. Devuelve cómo dejar de hacerlo. */
+    alCambiar(oyente: () => void): () => void {
+      oyentes.add(oyente);
+      return () => {
+        oyentes.delete(oyente);
+      };
     },
 
     cerrar(): void {

@@ -1,6 +1,6 @@
 import { DIAS, type Ficha } from './ficha.ts';
 
-const DIA_MS = 24 * 60 * 60_000;
+export const DIA_MS = 24 * 60 * 60_000;
 
 /** Una fecha y una hora de reloj, tal como se leen en el negocio: 2027-03-28 y 10:30. */
 export type Momento = { fecha: string; hora: string };

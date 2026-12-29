@@ -4,7 +4,7 @@ import { createConnection } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import type { Aviso, Cambio } from '../src/agenda.ts';
+import { type Aviso, abrirAgenda, type Cambio } from '../src/agenda.ts';
 import { arrancarBot, type Bot } from '../src/arranque.ts';
 import { leerFicha } from '../src/ficha.ts';
 import { cerrarTodo } from '../src/procesos.ts';
@@ -277,6 +277,8 @@ test('si n8n no está o no contesta, quien escribe recibe el mismo aviso', async
   // El modelo falso acepta la conexión y calla: hace de n8n colgado.
   const mudo = await abrirServidor({
     ficha,
+    agenda: abrirAgenda({ ficha, archivo: ':memory:' }),
+    claveDueno: 'da-lo-mismo',
     conversaciones: {
       contexto: () => ({ vez: 0, situacion: '', historial: [], paraElModelo: '' }),
       turno: () => '',

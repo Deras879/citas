@@ -48,6 +48,12 @@ const VERSIONES = [
   ALTER TABLE avisos ADD COLUMN conversacion TEXT;
   CREATE UNIQUE INDEX avisos_por_conversacion ON avisos (conversacion);
   `,
+  // `version` sube cuando el cliente añade algo, y `atendido` es la que atendió el dueño: si no
+  // coinciden, el aviso está pendiente.
+  `
+  ALTER TABLE avisos ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE avisos ADD COLUMN atendido INTEGER;
+  `,
 ];
 
 /** Abre el archivo de la agenda y crea o pone al día sus tablas. */
