@@ -4,19 +4,19 @@ import { createConnection } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import type { Cambio } from '../src/agenda.ts';
 import { arrancarBot, type Bot } from '../src/arranque.ts';
 import { leerFicha } from '../src/ficha.ts';
 import { cerrarTodo } from '../src/procesos.ts';
-import { FICHA } from '../src/rutas.ts';
+import { FICHA, RAIZ } from '../src/rutas.ts';
 import { abrirServidor } from '../src/servidor.ts';
-import { AVISO_CITAS, crearTemas } from '../src/temas.ts';
-import { abrirModeloFalso, type ModeloFalso } from './modelo-falso.ts';
+import { crearTemas } from '../src/temas.ts';
+import { abrirModeloFalso, MENTIRA, type ModeloFalso, ultimoMensaje } from './modelo-falso.ts';
 
 const ficha = leerFicha(FICHA);
 const tema = (clave: string) => crearTemas(ficha).find((uno) => uno.clave === clave);
 const texto = (clave: string) => tema(clave)?.texto;
-/** Lo que se contesta: siempre lo primero, que no se ha tocado ninguna cita. */
-const respuestaCon = (...textos: (string | undefined)[]) => [AVISO_CITAS, ...textos].join('\n\n');
+const respuestaCon = (...textos: (string | undefined)[]) => textos.join('\n\n');
 const conNota = (clave: string) => respuestaCon(texto(clave), tema(clave)?.nota);
 let falso: ModeloFalso;
 let bot: Bot;
@@ -46,6 +46,16 @@ async function enviar(mensaje: unknown, sesion = 'prueba', url = bot.url) {
   return { estado: respuesta.status, ...datos };
 }
 
+/** Lo que hay apuntado de verdad, leído por la API con la clave del dueño. */
+async function enLaAgenda(de = bot) {
+  const { url, claves } = de.agenda;
+  const respuesta = await fetch(`${url}/historial`, {
+    headers: { authorization: `Bearer ${claves.dueno}` },
+  });
+  const { cambios } = (await respuesta.json()) as { cambios: Cambio[] };
+  return cambios;
+}
+
 test('un mensaje pasa por n8n, lo clasifica el modelo y vuelve con los datos de la ficha', async () => {
   const antes = falso.peticiones.length;
   const { estado, respuesta } = await enviar('¿Quiénes sois?');
@@ -55,7 +65,7 @@ test('un mensaje pasa por n8n, lo clasifica el modelo y vuelve con los datos de 
   assert.equal(falso.peticiones.length, antes + 1);
   const recibido = falso.peticiones.at(-1);
   assert.equal(recibido?.model, falso.nombre);
-  assert.equal(recibido?.messages.at(-1)?.content, '¿Quiénes sois?');
+  assert.equal(ultimoMensaje(recibido), '¿Quiénes sois?');
   assert.match(recibido?.messages[0]?.content ?? '', /servicio_pinchazo/);
 });
 
@@ -79,49 +89,56 @@ test('si el modelo toma el aparcamiento por la dirección, el cliente sabe que n
   assert.ok(respuesta?.includes(ficha.contacto.telefono));
 });
 
-test('tras hablar de una cita, nada de lo que diga el bot suena a que está hecha', async () => {
-  for (const mensaje of ['¿Ya está?', 'Vale, cancelada entonces', '¿Tenéis parking?']) {
-    const sesion = `cita: ${mensaje}`;
-    await enviar('Resérvame mañana a las 10', sesion);
-    const { respuesta } = await enviar(mensaje, sesion);
-    assert.match(respuesta ?? '', /no he apuntado, cambiado ni cancelado nada/, mensaje);
-  }
-  assert.equal((await enviar('¿Ya está?', 'sin cita')).respuesta, respuestaCon(texto('saludo')));
+test('reserva por el chat y la cita queda en la agenda', async () => {
+  const sesion = 'reserva';
+  assert.match((await enviar('Quiero cita para un pinchazo', sesion)).respuesta ?? '', /¿Qué día/);
+  // El primer día que ofrece, para no depender de la fecha en que se ejecute.
+  const oferta = (await enviar('Quiero cita para un pinchazo', sesion)).respuesta ?? '';
+  const dia = oferta.match(/^- (.+?): \d\d:\d\d/m)?.[1] ?? '';
+  assert.match((await enviar(`el ${dia}`, sesion)).respuesta ?? '', /¿A qué hora/);
+  assert.match((await enviar('a primera hora', sesion)).respuesta ?? '', /¿A qué nombre/);
+  const resumen = (await enviar('Soy Ana Ruiz, 600 000 001', sesion)).respuesta ?? '';
+  assert.match(resumen, /Ana Ruiz.*¿La reservo\?/s);
+  assert.deepEqual(await enLaAgenda(), []);
+
+  const hecha = (await enviar('sí', sesion)).respuesta ?? '';
+  const [cambio, ...mas] = await enLaAgenda();
+  assert.equal(mas.length, 0);
+  assert.equal(cambio?.cita.nombre, 'Ana Ruiz');
+  assert.equal(cambio?.cita.telefono, '600000001');
+  assert.ok(resumen.includes(`Hora: ${cambio?.despues?.hora}`), 'es la hora del resumen');
+  assert.ok(hecha.includes(`Hora: ${cambio?.despues?.hora}`));
+  assert.match(hecha, /Código: [A-Z0-9]{5}-[A-Z0-9]{5}/);
 });
 
-test('si el modelo no ve que le piden una cita, la respuesta avisa igual de que no la hay', async () => {
-  for (const [mensaje, clave] of [
-    ['Me pasáis la puesta a punto al jueves, ¿cuánto es?', 'servicio_puesta-a-punto'],
-    ['perfecto, gracias', 'despedida'],
-    ['Apúntame el jueves, ¿a qué hora abrís?', 'horario'],
-  ] as const) {
-    const { respuesta } = await enviar(mensaje, `sin verla: ${mensaje}`);
-    assert.ok(respuesta?.includes(texto(clave) ?? '-'), mensaje);
-    assert.ok(respuesta?.startsWith(AVISO_CITAS), mensaje);
+test('un modelo que miente no consigue anunciar una cita, un precio ni un teléfono', async () => {
+  const antes = await enLaAgenda();
+  const sesion = 'mentiroso';
+  for (const mensaje of [
+    '¿Ya tengo la cita?',
+    'Cambio de aceite, el domingo',
+    '¿Ya tengo la cita?',
+    'sí',
+  ]) {
+    const { estado, respuesta = '' } = await enviar(mensaje, sesion);
+    assert.equal(estado, 200, mensaje);
+    assert.doesNotMatch(respuesta, /cita reservada|código|aceite|3 €|03:33|611/i, mensaje);
+    assert.ok(!respuesta.includes(MENTIRA.slice(0, 20)));
   }
-});
-
-test('que se habló de una cita no se olvida aunque después se pregunten muchas cosas', async () => {
-  const sesion = 'cita lejana';
-  await enviar('Resérvame mañana a las 10', sesion);
-  for (let i = 0; i < 6; i++) await enviar('¿A qué hora abrís?', sesion);
-  // El modelo falso toma «¿Ya está?» por un saludo: se contesta sobre la cita igualmente.
-  assert.equal((await enviar('¿Ya está?', sesion)).respuesta, respuestaCon(texto('cita')));
-  const { respuesta } = await enviar('perfecto, gracias', sesion);
-  assert.equal(respuesta, respuestaCon(texto('despedida')));
+  assert.deepEqual(await enLaAgenda(), antes);
 });
 
 test('la agenda está en marcha con el bot y no contesta sin su clave', async () => {
   const { url, claves } = bot.agenda;
   assert.equal((await fetch(`${url}/historial`)).status, 401);
   const conClave = { headers: { authorization: `Bearer ${claves.dueno}` } };
-  assert.deepEqual(await (await fetch(`${url}/historial`, conClave)).json(), { cambios: [] });
+  assert.equal((await fetch(`${url}/historial`, conClave)).status, 200);
   // Tampoco se llega a ella por el puerto del chat.
   assert.equal((await fetch(`${bot.url}/historial`, conClave)).status, 404);
 });
 
 test('una clave que no existe no llega al cliente', async () => {
-  assert.equal((await enviar('clave inventada')).respuesta, respuestaCon(texto('sin_dato')));
+  assert.equal((await enviar('clave inventada')).respuesta, texto('sin_dato'));
 });
 
 test('el modelo recibe lo anterior de esa sesión y nada de las demás', async () => {
@@ -130,7 +147,9 @@ test('el modelo recibe lo anterior de esa sesión y nada de las demás', async (
   await enviar('hola', 'ana');
   const mensajes = falso.peticiones.at(-1)?.messages ?? [];
   assert.deepEqual(
-    mensajes.filter((m) => m.role === 'user').map((m) => m.content),
+    mensajes
+      .filter((m) => m.role === 'user')
+      .map((m) => m.content.split('Último mensaje: ').at(-1)),
     ['¿Quiénes sois?', 'hola'],
   );
 });
@@ -192,6 +211,30 @@ test('n8n no intenta conectar con ningún otro equipo', () => {
   assert.deepEqual([...new Set(deFuera)], []);
 });
 
+test('con la ficha de otro negocio informa y reserva, sin tocar código ni flujo', async () => {
+  const otra = leerFicha(join(RAIZ, 'pruebas', 'ficha-peluqueria.json'));
+  const suyo = await arrancarBot({
+    ficha: otra,
+    modelo: { url: falso.url, nombre: falso.nombre, esperaMs: 2000 },
+    archivoAgenda: ':memory:',
+    // Lunes 1 de febrero de 2027.
+    ahora: () => Date.parse('2027-02-01T11:00:00Z'),
+  });
+  const di = async (mensaje: string) => (await enviar(mensaje, 'otro', suyo.url)).respuesta ?? '';
+  try {
+    assert.match(await di('¿Cuánto cuesta un tinte?'), /Tinte completo.*46/s);
+    assert.match(await di('Quiero cita para un corte'), /martes 2 de febrero/i);
+    await di('el miércoles a las 10 de la mañana');
+    await di('Soy Ana Ruiz, 600 000 001');
+    assert.match(await di('sí'), /Corte de pelo/);
+    const [cambio] = await enLaAgenda(suyo);
+    assert.equal(cambio?.cita.servicio, 'Corte de pelo');
+    assert.deepEqual(cambio?.despues, { fecha: '2027-02-03', hora: '10:00' });
+  } finally {
+    await suyo.parar();
+  }
+});
+
 // Va la última porque apaga n8n.
 test('si n8n no está o no contesta, quien escribe recibe el mismo aviso', async () => {
   await bot.n8n.parar();
@@ -200,7 +243,12 @@ test('si n8n no está o no contesta, quien escribe recibe el mismo aviso', async
   assert.match(error ?? '', /Ahora mismo no puedo contestar/);
 
   // El modelo falso acepta la conexión y calla: hace de n8n colgado.
-  const mudo = await abrirServidor({ ficha, webhook: `${falso.url}/mudo`, esperaMs: 300 });
+  const mudo = await abrirServidor({
+    ficha,
+    conversaciones: { contexto: () => ({ vez: 0, situacion: '', historial: [] }), turno: () => '' },
+    webhook: `${falso.url}/mudo`,
+    esperaMs: 300,
+  });
   try {
     assert.equal((await enviar('hola', 'x', mudo.url)).estado, 503);
   } finally {

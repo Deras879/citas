@@ -224,6 +224,11 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
       };
     },
 
+    /** Por qué no se puede reservar a esa hora, o nada si se puede. */
+    pega(idServicio: string, momento: Momento): Rechazo | null {
+      return pegaDeLaHora(momento, servicioDe(idServicio).duracionMinutos);
+    },
+
     /** El código solo se conoce aquí: después no hay forma de recuperarlo. */
     reservar(pedido: Momento & { servicio: string; nombre: string; telefono: string }): {
       codigo: string;

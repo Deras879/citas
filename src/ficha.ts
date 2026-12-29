@@ -92,6 +92,8 @@ const esquemaFicha = z.strictObject({
           .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'solo minúsculas sin acentos, números y guiones'),
         nombre: texto,
         descripcion: texto,
+        /** Otras palabras con las que se pide y que no están en el nombre: «teñir», para un tinte. */
+        tambien: z.array(texto).default([]),
         precio: z.number().nonnegative(),
         duracionMinutos: z.int().positive(),
       }),

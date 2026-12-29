@@ -10,10 +10,21 @@ const ESPERA_LARGA_MS = 8_000;
 const sesion = crypto.randomUUID();
 let esperando = false;
 
+let mirada;
+let altura = 0;
+
 /** Baja hasta el mensaje. Si no cabe entero, deja a la vista su principio. */
 function mirar(burbuja) {
+  mirada = burbuja;
   mensajes.scrollTop = burbuja.offsetTop - mensajes.offsetTop - 16;
+  altura = mensajes.scrollTop;
 }
+
+// El aviso de dos líneas o el teclado del móvil encogen la lista y taparían lo último. Si quien
+// escribe ha subido a leer, no se le mueve.
+new ResizeObserver(() => {
+  if (mirada?.isConnected && Math.abs(mensajes.scrollTop - altura) < 2) mirar(mirada);
+}).observe(mensajes);
 
 function mostrar(clase, texto) {
   const burbuja = document.createElement('div');

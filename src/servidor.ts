@@ -2,37 +2,25 @@ import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { type Conversaciones, clavesDelModelo } from './conversacion.ts';
 import type { Ficha } from './ficha.ts';
 import { ErrorHttp, escuchar, leerJson, responderJson, type Servidor } from './http.ts';
 import { RAIZ } from './rutas.ts';
-import { AVISO_CITAS, crearTemas } from './temas.ts';
+import { crearTemas } from './temas.ts';
 
 const MAXIMO_CARACTERES = 1000;
-/** Mensajes anteriores que se recuerdan de cada sesión, y sesiones que se recuerdan a la vez. */
-const MENSAJES_RECORDADOS = 4;
-const SESIONES_RECORDADAS = 500;
 
 const esquemaEntrada = z.object({
   sesion: z.string().trim().min(1).max(100),
   mensaje: z.string().trim().min(1),
 });
 
-const esquemaBot = z.object({
-  respuesta: z.string().min(1),
-  peticiones: z.array(z.object({ pide: z.string(), clave: z.string() })),
-});
-
-type Turno = { mensaje: string; peticiones: { pide: string; clave: string }[] };
-
-type Sesion = {
-  /** Lo último que se dijo, para que el modelo entienda el mensaje siguiente. */
-  historial: Turno[];
-  /** Si alguna vez se habló de una cita. No se pierde al recortar el historial. */
-  huboCita: boolean;
-};
+const esquemaBot = z.object({ respuesta: z.string().min(1) });
 
 type Opciones = {
   ficha: Ficha;
+  /** Guarda lo que se ha dicho en cada conversación. */
+  conversaciones: Conversaciones;
   /** Dirección del flujo de n8n. */
   webhook: string;
   /** Lo que se espera como mucho al flujo entero antes de dar una respuesta de error. */
@@ -42,8 +30,7 @@ type Opciones = {
 };
 
 export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
-  const { ficha, webhook, esperaMs, puerto = 0 } = opciones;
-  const sesiones = new Map<string, Sesion>();
+  const { ficha, conversaciones, webhook, esperaMs, puerto = 0 } = opciones;
   const usted = ficha.tono.tratamiento === 'usted';
   const noDisponible = `Ahora mismo no puedo contestar. ${usted ? 'Pruebe' : 'Prueba'} otra vez dentro de un minuto o ${usted ? 'llame' : 'llama'} al ${ficha.contacto.telefono}.`;
   const archivos = archivosWeb(ficha);
@@ -61,8 +48,6 @@ export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
       );
     }
 
-    const { historial, huboCita } = sesiones.get(sesion) ?? { historial: [], huboCita: false };
-    let bot: z.infer<typeof esquemaBot>;
     try {
       const respuesta = await fetch(webhook, {
         method: 'POST',
@@ -70,36 +55,20 @@ export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
         body: JSON.stringify({
           sesion,
           mensaje,
-          historial,
-          huboCita,
           negocio: `${ficha.nombre}, ${ficha.actividad}`,
-          temas: crearTemas(ficha),
-          avisoCitas: AVISO_CITAS,
+          soloPara: ficha.soloPara,
+          servicios: ficha.servicios.map(({ id, nombre }) => ({ id, nombre })),
+          claves: clavesDelModelo(ficha),
+          ...conversaciones.contexto(sesion),
         }),
         signal: AbortSignal.timeout(esperaMs),
       });
       if (!respuesta.ok) throw new Error(`n8n contestó ${respuesta.status}`);
-      bot = esquemaBot.parse(await respuesta.json());
+      return esquemaBot.parse(await respuesta.json()).respuesta;
     } catch (error) {
       console.error(`Un mensaje se quedó sin respuesta: ${(error as Error).message}`);
       throw new ErrorHttp(503, noDisponible);
     }
-
-    // Se quita y se vuelve a poner para que la primera del mapa sea la más olvidada.
-    sesiones.delete(sesion);
-    sesiones.set(sesion, {
-      historial: [...historial, { mensaje, peticiones: bot.peticiones }].slice(
-        -MENSAJES_RECORDADOS,
-      ),
-      huboCita: huboCita || bot.peticiones.some((peticion) => peticion.clave === 'cita'),
-    });
-    if (sesiones.size > SESIONES_RECORDADAS) {
-      for (const masOlvidada of sesiones.keys()) {
-        sesiones.delete(masOlvidada);
-        break;
-      }
-    }
-    return bot.respuesta;
   }
 
   async function atender(peticion: IncomingMessage, respuesta: ServerResponse): Promise<void> {

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { abrirAgenda } from './agenda.ts';
 import { abrirApiAgenda, type Claves } from './api-agenda.ts';
+import { crearConversaciones } from './conversacion.ts';
 import type { Ficha } from './ficha.ts';
 import { arrancarN8n, type Modelo, type N8n } from './n8n.ts';
 import { alCerrar } from './procesos.ts';
@@ -24,6 +25,8 @@ type Opciones = {
   archivoAgenda: string;
   /** Si no se dan, se inventan unas que solo valen mientras esté en marcha. */
   claves?: Partial<Claves>;
+  /** Las conversaciones de prueba lo cambian para que «el lunes» sea siempre el mismo. */
+  ahora?: () => number;
   puerto?: number;
   avisar?: (texto: string) => void;
   precargar?: string[];
@@ -31,14 +34,15 @@ type Opciones = {
 
 /** Enciende la agenda, n8n con el flujo publicado y el servidor del chat delante. */
 export async function arrancarBot(opciones: Opciones): Promise<Bot> {
-  const { ficha, modelo, archivoAgenda, puerto = 0, avisar, precargar } = opciones;
+  const { ficha, modelo, archivoAgenda, ahora, puerto = 0, avisar, precargar } = opciones;
   const claves = {
     flujo: opciones.claves?.flujo ?? randomBytes(24).toString('hex'),
     dueno: opciones.claves?.dueno ?? randomBytes(24).toString('hex'),
   };
-  const agenda = abrirAgenda({ ficha, archivo: archivoAgenda });
+  const agenda = abrirAgenda({ ficha, archivo: archivoAgenda, ahora });
   const cerrarBase = alCerrar(async () => agenda.cerrar());
-  const api = await abrirApiAgenda(agenda, claves);
+  const conversaciones = crearConversaciones({ ficha, agenda, ahora });
+  const api = await abrirApiAgenda(agenda, claves, conversaciones);
   const cerrarApi = alCerrar(api.cerrar);
   const n8n = await arrancarN8n({
     modelo,
@@ -48,6 +52,7 @@ export async function arrancarBot(opciones: Opciones): Promise<Bot> {
   });
   const servidor = await abrirServidor({
     ficha,
+    conversaciones,
     webhook: n8n.webhook,
     esperaMs: modelo.esperaMs + MARGEN_MS,
     puerto,

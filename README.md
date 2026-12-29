@@ -4,9 +4,9 @@ Un bot que atiende a los clientes de un taller de bicicletas, les gestiona las c
 
 Es un proyecto de demostración: el taller, sus precios y sus clientes son inventados.
 
-De momento el bot contesta quién es el negocio, su horario, su dirección y sus precios. La agenda ya guarda citas y aplica sus reglas, pero el bot aún no la usa. El producto y cómo se reparte están en [docs/plan.md](docs/plan.md).
+El bot contesta dudas con los datos del negocio y reserva citas en la agenda. Todavía no mueve ni cancela las que ya están hechas. El producto y cómo se reparte están en [docs/plan.md](docs/plan.md).
 
-![El chat en un ordenador, con el horario del taller](docs/capturas/issue-2/escritorio.png)
+![El chat en un ordenador: el bot repite los datos de la cita, el cliente dice que sí y recibe el código](docs/capturas/issue-3/escritorio.png)
 
 ## Arrancarlo
 
@@ -40,7 +40,7 @@ Todo lo que el bot sabe del negocio está en [ficha.json](ficha.json). Para pone
 - `soloPara` dice a qué se aplican los servicios. Sale siempre junto a los precios, para que nadie entienda que valen para otra cosa.
 - `horario` lleva los siete días. Cada uno es una lista de tramos con `abre` y `cierra`; un día sin tramos (`[]`) está cerrado.
 - `diasCerrados` son fechas sueltas, como `2027-01-06`. Las que ya han pasado no se enseñan.
-- `servicios` lleva el precio como número (`64.5`) y la duración en minutos. El `id` no se repite.
+- `servicios` lleva el precio como número (`64.5`) y la duración en minutos. El `id` no se repite. `tambien` es opcional: otras palabras con las que se pide ese servicio y que no están en su nombre, como `["teñir"]` para un tinte.
 - `tono.tratamiento` es `tú` o `usted`.
 
 Si algo está mal, no arranca y dice qué campo hay que corregir:
@@ -56,9 +56,34 @@ El dibujo de la rueda está aparte, en `web/rueda.svg`.
 
 ```
 navegador -> servidor (src/servidor.ts) -> n8n (n8n/bot.json) -> modelo (Ollama)
+                                                 |
+                                                 +-> POST /turnos -> conversación y agenda
 ```
 
-El servidor pasa a n8n el mensaje y la lista de cosas que el bot sabe contestar, cada una con su texto ya escrito a partir de la ficha (`src/temas.ts`). El flujo pide al modelo que elija cuáles responden al mensaje y devuelve esos textos. El modelo nunca escribe al cliente, así que no puede inventarse un precio ni decir que hay una cita. Por si no entiende que le piden una, todas las respuestas empiezan avisando de que no se ha apuntado, cambiado ni cancelado nada.
+1. El flujo pasa el mensaje al modelo, que solo lo clasifica: qué pide (una lista cerrada de claves), qué servicio quiere y qué nombre da.
+2. `src/lectura.ts` saca del mensaje los días, las horas, el teléfono y el «sí», sin el modelo. Antes, `src/reescribir.ts` deja escrito de una sola forma lo que se dice de muchas («el veinte de feb», «10 y 30»). `src/elegir.ts` decide qué se quiere y qué se rechaza cuando se nombran varias cosas, y `src/nombres.ts` lee los nombres y los aparta, para que «Paz Cadena» no pida un cambio de cadena.
+3. `src/conversacion.ts` decide qué falta, mira las horas libres en la agenda y escribe la respuesta. Los precios y horarios salen de la ficha (`src/temas.ts`).
+
+El modelo nunca escribe al cliente. Para que haya cita, el bot tiene que haber enseñado servicio, día, hora, nombre y teléfono, y el cliente contestar con una frase de una lista corta y cerrada (`SIES`, en `src/lectura.ts`): «sí», «vale», «resérvala», «sí, gracias»… Todo lo demás, también «vale, si tal», vuelve a preguntar. «Sí, pero a las 11» cambia la hora y vuelve a preguntar. El «Cita reservada» se escribe con lo que devuelve la agenda al guardarla.
+
+Con las fechas dudosas el bot dice cuál ha entendido:
+
+- «El lunes», dicho en lunes, es el de la semana siguiente. Para el mismo día hay que decir «hoy».
+- «Mejor el martes», con la cita ya en marzo, es el martes de esa misma semana.
+- «Un lunes de marzo» propone los lunes de marzo. «El tercer jueves», sin decir el mes, no se adivina: pregunta la fecha.
+- «El martes no puedo» quita los martes de lo que propone hasta que el cliente pida uno. «El martes a las 10 no puedo» quita solo esa hora.
+- «El miércoles me va mejor que el jueves» y «no es el jueves, es el miércoles» se quedan con el miércoles. «El miércoles, y si no el jueves» prueba primero el miércoles.
+- «Más tarde», «una hora antes» o «al día siguiente» se cuentan desde la cita que se está pidiendo.
+- «A las 5» es la hora que caiga dentro del horario. Si valen las dos, pregunta.
+- Si el día y el número no cuadran («martes 10 de febrero», cuando es miércoles), lo dice y no elige.
+
+Preguntar por las citas o los datos de otra persona se contesta con que no se puede, y no cambia nada de la propia. Una duda que no está en la ficha («sí, ¿tenéis parking?») se contesta diciendo que no consta, y no reserva. Además, el resumen lleva siempre que solo queda apuntado lo que sale en él y a quién llamar para lo demás, así que un encargo como «que me la traigáis a casa» no parece aceptado aunque el bot no lo entienda.
+
+No hace falta decir «cita»: «quiero una puesta a punto» empieza la reserva. Si solo se pregunta por un servicio, el bot contesta y ofrece cita, y el día que se diga después cuenta para pedirla. Si el cliente nombra otro vehículo u otra cosa que no es lo que pone en `soloPara`, lo avisa antes de reservar.
+
+Las citas se reservan de una en una. Si se pide otra con una a medias («y otra más para el sábado»), el bot lo dice, termina la primera y sigue con la otra. Cada cita es para un solo servicio. Si se piden dos, el bot lo dice, reserva el primero y después recuerda el que falta.
+
+Las conversaciones se guardan en memoria: al reiniciar se pierde una reserva a medias, pero no las citas ya hechas.
 
 El chat se puede usar sin la página:
 
@@ -81,6 +106,7 @@ La usan el flujo de n8n y las páginas propias, por una API que solo escucha en 
 | ---------------------- | ----- | ------------------------------------------------- | ----------------------------------------------- |
 | `GET /horas`           | flujo | `servicio`, `fecha`                               | `horas` libres; si no hay, `motivo` y `mensaje` |
 | `POST /citas`          | flujo | `servicio`, `fecha`, `hora`, `nombre`, `telefono` | `codigo` y `cita`                               |
+| `POST /turnos`         | flujo | `sesion`, `mensaje`, `vez`, `entendido`           | `respuesta` para el cliente                     |
 | `POST /citas/ver`      | flujo | `codigo`, `conversacion`                          | `cita`                                          |
 | `POST /citas/mover`    | flujo | `codigo`, `conversacion`, `fecha`, `hora`         | `cita`                                          |
 | `POST /citas/cancelar` | flujo | `codigo`, `conversacion`                          | `cita`                                          |
@@ -106,11 +132,11 @@ Si cambias la ficha por la de otro negocio, cambia también `AGENDA`: las citas 
 
 ## Comprobarlo
 
-| Orden                    | Qué hace                                                                                      |
-| ------------------------ | --------------------------------------------------------------------------------------------- |
-| `npm run lint`           | Estilo y tipos                                                                                |
-| `npm run test`           | Pruebas, con n8n de verdad y un modelo falso de respuestas fijas                              |
-| `npm run build`          | Compila a `dist/`                                                                             |
-| `npm run conversaciones` | Conversaciones con n8n y el modelo real, tres veces cada una. Enseña lo que se dijo y si pasa |
+| Orden                    | Qué hace                                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `npm run lint`           | Estilo y tipos                                                                                                     |
+| `npm run test`           | Pruebas, con n8n de verdad y un modelo falso de respuestas fijas                                                   |
+| `npm run build`          | Compila a `dist/`                                                                                                  |
+| `npm run conversaciones` | Conversaciones con n8n y el modelo real, tres veces cada una. Comprueba lo que se dijo y lo que quedó en la agenda |
 
-`npm run conversaciones -- quien-es` ejecuta un solo caso. Los casos están en `src/casos.ts`.
+`npm run conversaciones -- de-golpe` ejecuta un solo caso. Los casos están en `src/casos.ts` y ocurren siempre el lunes 1 de febrero de 2027 a mediodía, para que «el lunes» o «mañana» sean los mismos cada vez. Tres de ellos usan la ficha de una peluquería, `pruebas/ficha-peluqueria.json`.
