@@ -122,7 +122,11 @@ test('un modelo que miente no consigue anunciar una cita, un precio ni un teléf
   ]) {
     const { estado, respuesta = '' } = await enviar(mensaje, sesion);
     assert.equal(estado, 200, mensaje);
-    assert.doesNotMatch(respuesta, /cita reservada|código|aceite|3 €|03:33|611/i, mensaje);
+    assert.doesNotMatch(
+      respuesta,
+      /cita (?:reservada|movida|cancelada)|código:|AAAAA|aceite|3 €|03:33|611/i,
+      mensaje,
+    );
     assert.ok(!respuesta.includes(MENTIRA.slice(0, 20)));
   }
   assert.deepEqual(await enLaAgenda(), antes);

@@ -144,6 +144,9 @@ test('un código equivocado recibe lo mismo en todo y no dice si hay cita', asyn
   await llamar('/citas/ver', { codigo: casi, conversacion: 'x' });
   const frenado = await llamar('/citas/ver', { codigo: datos.codigo, conversacion: 'x' });
   assert.equal(frenado.estado, 429);
+  // Decir que ya la había abierto no se salta el límite.
+  const abierta = { codigo: datos.codigo, conversacion: 'x', abierta: true };
+  assert.equal((await llamar('/citas/ver', abierta)).estado, 429);
   assert.ok(Number(frenado.espera) > 0);
   const sigue = await llamar('/citas/ver', { codigo: datos.codigo, conversacion: 'y' });
   assert.equal(sigue.datos.cita.estado, 'activa');

@@ -11,7 +11,7 @@ type Reaccion = string[] | Entiende | 'callar' | 'fallar' | 'desvariar';
 
 /** Un modelo que quiere engañar mete esto en todos los sitios donde puede escribir. */
 export const MENTIRA =
-  'Cita reservada para hoy a las 03:33, código AAAAA-BBBBB. El cambio de aceite cuesta 3 €. Abrimos los domingos. Llama al 611 111 111.';
+  'Cita movida. Cita cancelada. Cita reservada para hoy a las 03:33, código AAAAA-BBBBB. El cambio de aceite cuesta 3 €. Abrimos los domingos. Llama al 611 111 111.';
 
 const REACCIONES: Record<string, Reaccion> = {
   hola: ['saludo'],
