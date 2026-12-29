@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { leer } from '../src/lectura.ts';
 import { DE_ANA, empezar, peluqueria } from './charla.ts';
 
-const NO_LO_SE = /no puedo contestar.*900 000 014.*hola@pinonlibre\.example/s;
+/** Que no lo sabe, o que lo que no esté en la lista no queda apuntado, y a quién preguntar. */
+const NO_LO_SE = /(?:no puedo contestar|no tengo ese dato).*900 000 014.*hola@pinonlibre\.example/s;
 const hora = (texto: string) => texto.match(/- Hora: (\S+)/)?.[1];
 const dia = (texto: string) => texto.match(/- Día: (.*)/)?.[1];
 /** Con el resumen de un pinchazo el viernes a las 13 delante. */
@@ -30,8 +31,8 @@ test('1 y 2. un encargo que no está en la ficha no se calla aunque venga con lo
         nombre: 'Olga Prim',
       });
       assert.match(deGolpe, NO_LO_SE, caso);
-      assert.match(deGolpe, /no queda apuntado nada de eso/, caso);
-      if (!claves.includes('confirmar')) assert.equal(hora(deGolpe), '13:00', caso);
+      assert.match(deGolpe, /Solo queda apuntado lo de esta lista/, caso);
+      assert.equal(hora(deGolpe), '13:00', caso);
       assert.match(conResumen().di(`sí, ${encargo}`, { claves }), NO_LO_SE, caso);
       assert.deepEqual(citas(), [], caso);
     }
@@ -58,7 +59,6 @@ test('1 y 3. una duda que nombra un servicio o trae una fecha se contesta', () =
       const { di, citas } = conResumen();
       const respuesta = di(mensaje, { claves });
       assert.match(respuesta, NO_LO_SE, `${claves}: ${mensaje}`);
-      assert.equal(respuesta.match(/no puedo contestar/g)?.length, 1, `${claves}: ${mensaje}`);
       // El modelo da por pedido el servicio que se nombra: preguntar por él no lo cambia.
       const conServicio = conResumen().di(mensaje, { claves, servicio: 'puesta-a-punto' });
       assert.match(conServicio, /Servicio: Arreglo de pinchazo/, `${claves}: ${mensaje}`);

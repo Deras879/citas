@@ -13,7 +13,7 @@ import {
 } from './elegir.ts';
 import { DIAS } from './ficha.ts';
 import { aHora, aMinutos } from './horas.ts';
-import { EPOCAS, MES, MESES, reescribir } from './reescribir.ts';
+import { DIAS_SENALADOS, EPOCAS, MES, MESES, reescribir } from './reescribir.ts';
 
 /**
  * Saca de un mensaje lo que no se le puede confiar al modelo: días, horas, teléfonos y el «sí».
@@ -69,6 +69,7 @@ export type Espera = 'servicio' | 'dia' | 'hora' | 'datos' | 'si' | 'cambio';
 /** La lleva pegada un día que es parte de un nombre: «Marta Martes» no habla del martes. */
 export const MARCA = 'qq';
 
+const NO_SE_CUANDO = 'No sé qué días son esos exactamente: necesito una fecha.';
 const NUMEROS = 'cero una dos tres cuatro cinco seis siete ocho nueve diez once doce'.split(' ');
 const MINUTOS: Record<string, number> = {
   media: 30,
@@ -235,6 +236,8 @@ export function leer(
 
   // «Ninguna de las dos» no son las dos en punto.
   cada('\\bningun[oa]? de (?:las|los|ell[ao]s)(?: \\p{L}+)?', () => true);
+  // «Viernes Santo» no es el próximo viernes.
+  cada(`\\b(?:el |la )?${DIAS_SENALADOS}\\b`, () => rara(NO_SE_CUANDO));
   leerTelefono();
   leerOrdinales();
   leerFechasConNumero();
@@ -251,7 +254,7 @@ export function leer(
     'u',
   );
   if (!fechas.length && !lectura.periodo && conEpoca.test(resto)) {
-    rara('No sé qué días son esos exactamente: necesito una fecha.');
+    rara(NO_SE_CUANDO);
   }
 
   const dias = elegirEntre(original, fechas, { yaElegidas: elegidas });
@@ -552,6 +555,12 @@ export function leer(
     cada(`\\b${DIA} (?:de )?(?:a )?la semana siguiente\\b`, (m) => siguiente(m, m[1] ?? '', true));
     cada(`\\b${DIA} (?:siguiente|posterior)\\b`, (m) => siguiente(m, m[1] ?? '', false));
     cada(`\\bsiguiente ${DIA}\\b`, (m) => siguiente(m, m[1] ?? '', false));
+    // «No, el lunes no, mejor el siguiente»: el lunes de después; sin nombrar el día, el siguiente.
+    cada('\\bel siguiente(?=$|[,.!?])', (m) => {
+      const base = fijada ?? anterior;
+      const mismoDia = base && new RegExp(`\\b${DIAS[diaSemana(base)]}\\b`).test(original);
+      return otroDia(m, mismoDia ? 7 : 1);
+    });
     const LUEGO = '(despues|mas tarde|mas adelante|antes|mas temprano|mas pronto)\\b(?! del?\\b)';
     const signo = (palabra = '') => (/^(?:antes|mas temprano|mas pronto)/.test(palabra) ? -1 : 1);
     cada(`\\b${CUANTOS} (dia|semana)s? ${LUEGO}`, (m) =>
@@ -855,6 +864,8 @@ export function leer(
       franja(m, m[1], true);
       esElDia(m, sumarDias(hoy, 1));
     });
+    // «Esta semana, pero solo tardes». Ni «buenas tardes».
+    cada('(?<!\\bbuenas )\\b(manana|tarde|noche)s\\b', (m) => franja(m, m[1]));
     cada('\\b(?:al? )?mediodia\\b', (m) => franja(m, 'mediodia'));
     cada('\\bdespues de comer\\b', (m) => franja(m, 'tarde'));
     cada('\\bhoy\\b', (m) => esElDia(m, hoy));
@@ -963,29 +974,33 @@ export function leer(
   }
 }
 
-const SI_CLARO =
-  /\b(?:si|sip|sisi|vale|ok|okey|okay|oki|perfecto|correcto|exacto|confirm(?:o|ado|ada|a|ar|amos|ala|alo)|adelante|claro|dale|venga|genial|estupendo|listo|hazlo|reserva(?:la|lo|mela|melo|r|rla)?|apunta(?:la|lo|mela|melo)|de acuerdo|eso es|por supuesto|esta bien|todo bien|me parece bien|asi es|me (?:va|viene) (?:bien|perfecto|genial|estupendo)|por mi (?:bien|perfecto)|buenisimo|perfectisimo|ea|okis|oks|okeis|guay|fenomenal|fantastico|ideal|maravilloso|hecho|sep)\b|^(?:muy )?bien\b|^va(?: bien| perfecto)?[.!]*$|[👍👌✅✔☑]/u;
 /**
- * Dan largas aunque estén hechas de palabras de un sí: «ya si eso», «venga ya», «qué va, está bien
- * así», «si me va bien», «ahora confirmo». Ante la duda se pregunta: reservar sin querer es peor.
+ * Lo único que reserva: estas frases enteras, tal cual, con un «gracias» o un «por favor» detrás
+ * como mucho. No se juzga ninguna otra: una cita no se puede deshacer desde el chat, y preguntar
+ * otra vez no cuesta nada. Para admitir otra frase hay que escribirla aquí.
  */
-const DA_LARGAS =
-  /\bsi (?:me |te |os |lo |la )?(?:eso|va|viene)\b(?! es\b)|\bque va\b|\bya\b(?! mismo\b)|\bahora (?:te |os |lo |la )*confirm|\bconfirmo ahora\b(?! mismo)|\beso es todo\b|[👎❌🚫🤔🙄🤷]/u;
-const ACOMPANAN = new Set(
-  'si sip ahora vale ok okey okay oki perfecto correcto exacto confirmo confirmado confirmada confirma confirmar confirmamos confirmala confirmalo adelante claro dale venga genial estupendo hazlo reserva reservala reservalo reservamela reservamelo reservar reservarla apuntala apuntalo apuntamela apuntamelo de acuerdo eso es por supuesto esta bien todo me parece asi favor porfa porfavor gracias muchas mil la lo pues bueno muy que ya mismo ahi nos vemos entonces va viene tal cual cita quiero listo me mi por a esa misma sisi buenisimo perfectisimo ea okis oks okeis guay fenomenal fantastico ideal maravilloso hecho sep hola buenas senor senora los datos son correctos estan'.split(
-    ' ',
-  ),
+const SIES = new Set(
+  [
+    'si|sip|sii|siii|si si|si claro|si vale|si ok|si perfecto|si correcto|si confirmo|si adelante',
+    'si de acuerdo|si por supuesto|si reservala|si reservalo|si esa|ahora si|claro|claro que si',
+    'vale|vale si|vale perfecto|vale listo|vale reservala|ok|ok si|ok perfecto|ok reservala|okey|okay',
+    'oki|okis|de acuerdo|perfecto|perfecto reservala|correcto|exacto|eso es|asi es|por supuesto',
+    'confirmo|lo confirmo|la confirmo|confirmado|confirmala|adelante|reserva|reservala|reservalo',
+    'reservamela|reservemela|reservela|bien|muy bien|esta bien|todo bien|todo correcto',
+    'me parece bien|me va bien|me viene bien|por mi bien|genial|estupendo|buenisimo|listo|hecho',
+    'venga|va|dale|ea|👍|👌|✅',
+  ]
+    .join('|')
+    .split('|')
+    .flatMap((si) => ['', ' gracias', ' muchas gracias', ' por favor'].map((fin) => si + fin)),
 );
 
-/**
- * Un «sí» sin nada más. Lo decide esta función y no el modelo: si el mensaje trae una palabra
- * que no se espera, una pregunta o un «no», no vale para reservar.
- */
 export function esSi(mensaje: string): boolean {
-  // «Siii», «vaaale».
+  // «Sí...» duda.
+  if (mensaje.includes('..')) return false;
   const texto = normalizar(mensaje)
-    .replace(/([a-z])\1{2,}/g, '$1')
-    .replace(/\bsii\b/g, 'si');
-  if (/[?¿]/.test(texto) || !SI_CLARO.test(texto) || DA_LARGAS.test(texto)) return false;
-  return palabrasDe(texto).every((palabra) => ACOMPANAN.has(palabra));
+    .replace(/[.,!¡]|\p{Emoji_Modifier}/gu, ' ')
+    .replace(/ +/g, ' ')
+    .trim();
+  return SIES.has(texto);
 }

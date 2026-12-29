@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Espera, esSi, leer } from '../src/lectura.ts';
+import { type Espera, leer } from '../src/lectura.ts';
 
 /** Es lunes. */
 const hoy = '2027-02-01';
@@ -82,23 +82,6 @@ test('reconoce teléfonos sin confundirlos con horas ni días', () => {
   assert.equal(leer('a las 10 600 000 001', { hoy }).telefono, '600000001');
   assert.equal(leer('+34 600.000.001', { hoy }).telefono, '+34600000001');
   assert.equal(leer('mi número es 612 34', { hoy }).telefonoMal, true);
-});
-
-test('solo es un sí lo que no trae nada más', () => {
-  for (const si of [
-    'sí',
-    'SI!!',
-    'Vale, gracias',
-    'Sí, resérvala por favor',
-    'ok',
-    '👍',
-    'Perfecto',
-  ]) {
-    assert.equal(esSi(si), true, si);
-  }
-  const noes =
-    'no|¿sí?|sí pero a las 11|sí quiero cambiar la hora|vale, ¿y cuánto dura?|si puedes el martes|gracias|no está bien|sí, a nombre de Luis|todo mal';
-  for (const no of noes.split('|')) assert.equal(esSi(no), false, no);
 });
 
 test('un día dicho por su orden en el mes, o sin decir cuál, no se toma por el próximo', () => {

@@ -13,6 +13,9 @@ export const MES = `(${MESES.join('|')}|setiembre)`;
 /** Épocas que se piden como si fueran un día: «para Semana Santa». */
 export const EPOCAS =
   '(?:semana santa|navidad(?:es)?|nochebuena|nochevieja|reyes|pascua|carnaval(?:es)?|halloween|verano|invierno|otono|primavera|vacaciones|(?:las )?fiestas|el puente(?: de \\p{L}+)?)';
+/** Días con nombre propio que cambian de fecha cada año. */
+export const DIAS_SENALADOS =
+  '(?:(?:lunes|martes|miercoles|jueves|viernes|sabado) santo|domingo de (?:ramos|resurreccion|pascua)|lunes de pascua|(?:lunes|martes) de carnaval|miercoles de ceniza)';
 const ABREVIADOS = 'ene feb mar abr may jun jul ago sept? oct nov dic'.split(' ');
 
 const HASTA_TREINTA_Y_UNO =

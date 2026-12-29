@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { esSi, leer } from '../src/lectura.ts';
+import { leer } from '../src/lectura.ts';
 import { DE_ANA, empezar, peluqueria } from './charla.ts';
 
 /** Es lunes. */
@@ -283,12 +283,6 @@ test('10. «¿y más tarde?» se contesta con horas, sin decir que no se sabe', 
     const respuesta = conResumen().di(mensaje);
     assert.match(respuesta, /Tengo libre a las/, mensaje);
     assert.doesNotMatch(respuesta, /no puedo contestar/, mensaje);
-  }
-});
-
-test('11. más síes corrientes', () => {
-  for (const mensaje of ['buenísimo', 'ea', 'okis', 'siii', 'vaaale', 'genial, hecho', 'ideal']) {
-    assert.equal(esSi(mensaje), true, mensaje);
   }
 });
 

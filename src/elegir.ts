@@ -47,7 +47,9 @@ export const NO_VALE = new RegExp(
     '(?:(?:me |nos )?(?:es|son|seria|esta|estan|queda|quedan|va a ser) )?(?:imposibles?|descartad[oa]s?|complicado|dificil|mal dia|mala hora)\\b',
     '(?:me |nos )?(?:va|viene|pilla|cae)n? (?:muy |bastante |siempre )?(?:mal|fatal|peor(?! que))\\b',
     '(?:trabajo|trabajamos|curro|viajo|me voy|me marcho|me opero|me operan)\\b',
-    '(?:l[oa]s? )?tengo\\b(?! (?:\\p{L}+ ){0,3}(?:libres?|fiesta|huecos?|tiempo|rato|disponib\\p{L}*)\\b)',
+    '(?:l[oa]s?) tengo\\b(?! (?:libres?|disponib))',
+    // «A las 10, tengo un coche» no dice que no pueda: hace falta un compromiso.
+    `tengo (?:(?:un|una|el|la|mucho|muchas) )?${ASUNTO}\\b`,
     'estoy\\b(?! (?:libre|disponible|bien|en casa|aqui|alli|por|cerca)\\b)',
     'nada(?=$|[,.;!]| de nada)',
     'ni (?:hablar|pensarlo|loc[oa]|de broma|en broma|sonarlo)\\b',

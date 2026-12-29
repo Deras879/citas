@@ -251,9 +251,10 @@ export function leerNombre(
       /^(?:que|se|llama|llamad[oa]|es|son|a|nombre|de|mi|mio|mia|hij[oa]|mujer|marido)$/;
     let sitio = i;
     while (conPuentes && puentes.test(palabras[sitio]?.simple ?? '')) sitio++;
-    // «Es para mi mujer. Mañana a las 10»: tras el punto ya se habla de otra cosa.
+    // «Es para mi mujer. Mañana a las 10»: tras el punto ya se habla de otra cosa. Y tras un
+    // número también: «mi hijo de 5 años».
     const enMedio = mensaje.slice(palabras[i - 1]?.fin ?? 0, palabras[sitio]?.inicio ?? 0);
-    return sitio < palabras.length && !/[.;!?]/.test(enMedio) ? sitio : -1;
+    return sitio < palabras.length && !/[.;!?\d]/.test(enMedio) ? sitio : -1;
   };
   const acabaBien = (i: number, sePresenta = false) => {
     const nombre = desde(i, sePresenta);
@@ -304,8 +305,12 @@ export function leerNombre(
   const delModelo = servible && sitio >= 0 && !noEsNadie(sitio) ? desde(sitio) : undefined;
 
   const paraOtro = PARA_OTRO.test(texto);
+  const sitioDeOtro = paraOtro ? detrasDe(new RegExp(PARA_OTRO.source, 'u')) : -1;
   const deOtro = paraOtro
-    ? acabaBien(detrasDe(new RegExp(PARA_OTRO.source, 'u')))
+    ? // En minúscula, «mi hijo pequeño» o «mi hijo de cinco años» no dicen cómo se llama.
+      esMayuscula(palabras[sitioDeOtro]) || sitioDeOtro === sitio
+      ? acabaBien(sitioDeOtro)
+      : undefined
     : (() => {
         const conPara = detrasDe(
           /\b(?:es|cita|hora|hueco|turno|otra|apunta\p{L}*|pon(?:la|lo)|reserva\p{L}*) para /u,

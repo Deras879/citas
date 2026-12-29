@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Espera, esSi, leer } from '../src/lectura.ts';
+import { type Espera, leer } from '../src/lectura.ts';
 import { CITA_DE_ANA, DE_ANA, type Entiende, empezar, peluqueria, TODO } from './charla.ts';
 
 /** Es lunes, y la cita que se está pidiendo es el jueves a las 10. */
@@ -27,38 +27,6 @@ const con = (cambio: Partial<Record<0 | 1 | 2 | 3 | 4, string>>) =>
   IGUAL.map((dato, i) => cambio[i as 0] ?? dato);
 /** Las formas en que el modelo puede clasificar un mensaje sin acertar. */
 const CLAVES = ['reservar', 'privado', 'cita_existente', 'confirmar', 'sin_dato'];
-
-test('1. lo que da largas no es un sí, aunque lleve palabras de un sí', () => {
-  for (const mensaje of [
-    'ya si eso',
-    'si eso',
-    'bueno, ya si eso',
-    'ya si eso, gracias',
-    'venga ya',
-    'vale ya',
-    'ya está bien',
-    'qué va, está bien así',
-    'si me va bien',
-    'ahora lo confirmo',
-    'eso es todo, gracias',
-    'ese día está bien',
-  ]) {
-    const { di, citas } = conResumen();
-    di(mensaje, { claves: ['confirmar'] });
-    assert.deepEqual(citas(), [], mensaje);
-  }
-});
-
-test('24. un sí corriente vale a la primera', () => {
-  const sies =
-    'listo|me va bien|sí, esa|por mí bien|va|👌|✅|👍🏽|sí, me viene perfecto|sí|venga|resérvala ya mismo';
-  for (const mensaje of sies.split('|')) {
-    const { di, citas } = conResumen();
-    di(mensaje, { claves: ['confirmar'] });
-    assert.equal(citas().length, 1, mensaje);
-    assert.equal(esSi(mensaje), true, mensaje);
-  }
-});
 
 test('24. quien lo deja no recibe otra vez el resumen', () => {
   for (const mensaje of [

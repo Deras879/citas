@@ -104,7 +104,7 @@ test('2. una duda hecha solo de palabras corrientes tampoco se calla', () => {
   ]) {
     const { di, citas } = conResumen();
     const respuesta = di(mensaje, { claves: ['confirmar'] });
-    assert.match(respuesta, NO_LO_SE, mensaje);
+    assert.match(respuesta, /no puedo contestar|no tengo ese dato/, mensaje);
     assert.match(respuesta, /¿La reservo\?/, mensaje);
     assert.deepEqual(citas(), [], mensaje);
   }
@@ -228,28 +228,19 @@ test('8. si no hay nada más tarde lo dice y deja la hora que había', () => {
   assert.match(pronto.di('mejor antes'), /nada libre antes de las 09:30.*¿La reservo\?/s);
 });
 
-test('9. si es para otra cosa que lo que atiende el negocio, avisa antes de reservar', () => {
+test('9. antes de reservar siempre se dice para qué es y que lo demás no queda apuntado', () => {
   for (const mensaje of [
     'tengo una moto, quiero una puesta a punto el jueves a las 10',
     'ponme una puesta a punto el jueves a las 10, tengo un coche',
-    'quiero una puesta a punto para mi moto el viernes a las 10, Leo Mora 600222111',
-    'una puesta a punto de la moto el jueves',
-    'es para un patinete, un pinchazo el jueves',
+    'quiero una puesta a punto el jueves a las 10, que me la mire Miguel por favor',
+    'una puesta a punto el jueves a las 10 y dejadme la bici limpia',
+    'una puesta a punto el jueves a las 10',
   ]) {
-    const respuesta = empezar().di(mensaje);
-    assert.match(respuesta, /solo para bicicletas.*900 000 014|no puedo contestar/s, mensaje);
-  }
-  assert.match(
-    empezar(clinica).di('tengo un gato, quiero una vacuna anual el jueves'),
-    /solo para perros/,
-  );
-  for (const mensaje of [
-    'tengo una bici de montaña, quiero un pinchazo el jueves',
-    'quiero un pinchazo para mi hijo el jueves',
-    'tengo un problema, he pinchado, quiero cita el jueves',
-    'quiero un pinchazo el jueves, el viernes tengo una boda',
-  ]) {
-    assert.doesNotMatch(empezar().di(mensaje), /Ten en cuenta/, mensaje);
+    const { di } = empezar();
+    di(mensaje);
+    const respuesta = di('soy Leo Mora, 600 222 111', { nombre: 'Leo Mora' });
+    assert.match(respuesta, /solo para bicicletas.*Solo queda apuntado lo de esta lista/s, mensaje);
+    assert.match(respuesta, /llama al 900 000 014.*¿La reservo\?/s, mensaje);
   }
 });
 

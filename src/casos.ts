@@ -539,7 +539,7 @@ export const CASOS: Caso[] = [
       {
         cliente:
           'Pinchazo el viernes a las 13, Olga Prim 600111333. Necesito que me la traigáis a casa después',
-        debe: [/no puedo contestar/, ficha.contacto.telefono, 'Hora: 13:00', PIDE_EL_SI],
+        debe: ['Solo queda apuntado', ficha.contacto.telefono, 'Hora: 13:00', PIDE_EL_SI],
         nunca: [CITA_HECHA],
       },
       {
@@ -612,6 +612,22 @@ export const CASOS: Caso[] = [
       },
       { cliente: 'mejor lo dejo', debe: [/no reservo nada/], nunca: [CITA_HECHA] },
     ],
+  },
+  {
+    nombre: 'si-con-condiciones',
+    titulo: 'Un sí con condiciones no reserva: vuelve a preguntar hasta que es un sí y nada más',
+    turnos: () => [
+      {
+        cliente: 'se me ha roto la cadena, el jueves a las 10, Ana Ruiz, 600000001',
+        debe: ['Cambio de cadena y piñones', 'Solo queda apuntado', PIDE_EL_SI],
+        nunca: [CITA_HECHA],
+      },
+      ...['vale, si tal', 'vale, si me lo confirma', 'bueno, si todo va bien', 'ya si eso'].map(
+        (cliente) => ({ cliente, debe: [PIDE_EL_SI], nunca: [CITA_HECHA] }),
+      ),
+      { cliente: 'sí', debe: ['Cita reservada'] },
+    ],
+    agenda: [{ servicio: 'Cambio de cadena y piñones', fecha: JUEVES, hora: '10:00', ...ana }],
   },
   {
     nombre: 'cita-ajena',

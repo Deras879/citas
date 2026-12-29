@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type { Agenda, Cita } from './agenda.ts';
-import { esParaOtraCosa, loDesconocido, PREGUNTA, quedaUnaDuda } from './dudas.ts';
 import { elegirEntre, type Mencion } from './elegir.ts';
 import type { Ficha } from './ficha.ts';
 import { aMinutos, crearReloj } from './horas.ts';
@@ -109,9 +108,7 @@ const RESERVA =
   /(?<!\b(?:mi|la|una|tu|su|esa|esta|no) )\breserv(?:a|ar|ame|arme|amela|amelo|arla|arlo|emos|o)\b|\b(?:apunta|agenda)(?:me|r|rme|mela|melo)\b|\bponme\b/;
 const QUIERE_HUECO =
   /\b(?:quiero|quisiera|querria|queria|necesito|dame|pedir|coger|hazme|tienes|teneis|tienen|hay|habria)\b.{0,25}(?<!\b(?:que|mi|la) )\b(?:cita|hora|hueco|turno)\b/;
-/** «Quiero una puesta a punto» pide cita aunque no diga «cita». «Quería saber cuánto…», no. */
-const PIDE_SERVICIO =
-  /\b(?:quiero|quisiera|querria|queria|queremos|queriamos|necesito|necesitamos|necesitaria|me gustaria|me hace falta|vengo a|hazme|ponme|dame|me hace(?:is|n)|me pone(?:is|n)|a ver si me)\b/;
+/** «Quería saber cuánto cuesta un pinchazo» no lo pide. */
 const SOLO_INFORMARSE =
   /\b(?:saber|preguntar|pregunta|consultar|consulta|informacion|informarme|precios?|presupuesto|cuanto|no (?:quiero|necesito|quisiera))\b/;
 const OTRA_MAS = /\b(?:otr[oa](?! (?:vez|cosa|pregunta|duda)\b)|nueva|tambien|ademas|segunda)\b/;
@@ -149,11 +146,17 @@ const PIDE_MOVER =
 /** Y las que hablan de otra cosa: «¿puedo dejarla el día antes?», «¿aviso una hora antes?». */
 const DE_OTRO_ASUNTO =
   /\b(?:dej|tra(?:er|ig)|llev|recog|recoj|entreg|avis|cancel|anul|llam|pag|lleg|esper)\p{L}*\b/u;
-/** Ni sí ni no: «ya si eso», «ya veremos». */
-const DA_LARGAS = /\bsi eso\b|\bya (?:veremos|vere|te digo|os digo)\b|\bvenga ya\b/;
 /** «Cambia la hora», «el día está mal»: nombra un dato sin dar el nuevo. */
 const CAMBIA =
   /\b(?:cambi\p{L}*|otr[oa]s?(?! vez)|mal|corrig\p{L}*|equivoc\p{L}*|no es|modific\p{L}*)\b/u;
+const PREGUNTA =
+  /[?¿]|^(?:(?:y|pero|si|vale|ok|perfecto|genial|bueno|oye|hola|de acuerdo|una cosa)[,.! ]+)*(?:cuanto|cuanta|cuantos|que|cual|donde|como|cuando|a que hora|teneis|haceis|aceptais|admitis|puedo|se puede|hay que|tengo que|dime|cuentame|explicame|quiero saber|queria saber|me dices|me decis)\b/;
+/** Lo que se pregunta sobre la reserva que hay delante: lo contesta el propio resumen. */
+const DE_LA_RESERVA =
+  /^(?:(?:si|vale|y|pero|entonces|ya|ahora) )*(?:|seguro|es correcto|esta(?: (?:todo|bien|listo|reservada|hecha|apuntada))?|(?:me |te |la |lo |se |has |ha )*(?:reserv|apunt|confirm|repit)\p{L}*(?: (?:ya|todo|la cita|los datos))?|a nombre de quien(?: esta)?|que nombre has puesto|que (?:hago|falta|tengo que hacer))$/u;
+/** Una pregunta que sí pide cambiar de servicio: «¿puede ser una puesta a punto?». */
+const PIDE_CAMBIARLO =
+  /\b(?:mejor|(?:puede|podria|pueden) ser|cambi\p{L}*|en vez|quiero|pon\p{L}*)\b/u;
 /** Lo que se contesta con la ficha aunque el modelo no lo marque. */
 const DEL_TEXTO: [clave: string, patron: RegExp][] = [
   [
@@ -376,13 +379,10 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
 
     // «El jueves» o «Ana Ruiz, 600 000 001», sin nada más, son datos y no otra cosa, aunque el
     // modelo los marque como una duda o algo privado.
-    const sinNombre = sinNombres(mensaje, [nombre.nombre, nombre.visto, actual]);
-    const desconocido = loDesconocido(sinNombre, loSabido()).length > 0;
     const soloDatos =
       (Boolean(borrador) || trasOferta) &&
       !pregunta &&
       !tocaCita &&
-      !desconocido &&
       (daDatos || Boolean(nombre.nombre) || esSi(mensaje)) &&
       !/^(?:\p{L}+ )?(?:dame|ensename|pasame|mandame)\b/u.test(texto);
     if (soloDatos) {
@@ -433,9 +433,11 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     }
 
     const pideServicio =
-      Boolean(nombrado) &&
+      // También contar la avería: «se me ha roto la cadena y tengo un pinchazo».
+      serviciosQueridos(sinSuNombre).quiere.length > 0 &&
       !pregunta &&
-      PIDE_SERVICIO.test(texto) &&
+      !tocaCita &&
+      !claves.has('despedida') &&
       !SOLO_INFORMARSE.test(texto) &&
       !claves.has('privado') &&
       entendido.servicio !== 'otro';
@@ -479,7 +481,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
         (rechaza && !pregunta) ||
         // «Mejor los frenos».
         (Boolean(nombrado) && !pregunta && !SOLO_INFORMARSE.test(texto)) ||
-        (daDatos && !desconocido && !DEL_TEXTO[0]?.[1].test(texto) && !PRECIO.test(texto)));
+        (daDatos && !DEL_TEXTO[0]?.[1].test(texto) && !PRECIO.test(texto)));
     const sigueOferta = !borrador && Boolean(sesion.servicioHablado) && !pregunta;
     const quiere =
       Boolean(borrador ?? siguiente ?? pidePeroNo) ||
@@ -510,36 +512,11 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
         servicio: pidePeroNo,
         ...datosDeAntes(hecha),
       };
-    const duda = quiere ? quedaUnaDuda(sinNombre, loSabido()) : null;
     const cambios = quiere
-      ? apuntar({ sesion, cita, texto, sinSuNombre, nombre, leido, entendido, duda })
+      ? apuntar({ sesion, cita, texto, sinSuNombre, nombre, leido, entendido })
       : [];
-    // «¿Cuándo tenéis hueco?» o «mejor los frenos» no son nada que no se sepa.
-    if (quiere && !desconocido && (pideCita || nombrado)) claves.delete('sin_dato');
     const hablado = sesion.servicioHablado;
-    partes.push(
-      ...informar({ claves, texto, leido, pregunta, quiere, cita, cambios, desconocido, hablado }),
-    );
-    // «¿Y más tarde?» ya se ha contestado al mirar las horas.
-    const yaMirado = leido.relativa && cambios.length > 0;
-    const yaDicho =
-      yaMirado ||
-      ['privado', 'ajeno', 'cita_existente'].some((clave) => claves.has(clave)) ||
-      partes.some((parte) => parte === sinDato || /no tengo ese dato/.test(parte));
-    if (duda && !yaDicho) partes.push(sinDato);
-    // «Tengo una moto, quiero una puesta a punto»: hay que decirlo antes de dar la hora.
-    if (quiere && !partes.includes(sinDato) && esParaOtraCosa(sinNombre, loSabido())) {
-      partes.push(
-        `Ten en cuenta que nuestros servicios son solo para ${ficha.soloPara}. Si es para otra cosa, ${llama}.`.replace(
-          /^Ten/,
-          segun('Ten', 'Tenga'),
-        ),
-      );
-    }
-    // Un encargo podría parecer aceptado al ver después el resumen de la cita.
-    if (quiere && partes.includes(sinDato) && duda !== 'pregunta') {
-      partes.push('En la cita no queda apuntado nada de eso.');
-    }
+    partes.push(...informar({ claves, texto, leido, pregunta, quiere, cita, hablado }));
 
     if (!quiere) {
       // «¿Ya está?», tras pedir que se cancele algo: ni un saludo ni una despedida contestan a eso.
@@ -563,14 +540,25 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     const listar = claves.has('servicios');
     const paso = pasoSiguiente(sesion, cita, listar);
     const soloRepite = PIDE_REPETIR.test(texto);
+    if (pregunta || claves.has('sin_dato')) {
+      const yaDicho =
+        ['privado', 'ajeno', 'cita_existente'].some((clave) => claves.has(clave)) ||
+        partes.some((parte) => parte.includes('no tengo ese dato'));
+      const algoHay = partes.length > 0 || cambios.length > 0;
+      // No se intenta adivinar si lo contestado basta. Si ha servido de algo, se dice qué hacer con
+      // el resto, y el resumen ya lo lleva siempre; si no, que no se sabe.
+      if (!yaDicho && algoHay && (partes.length || sesion.espera !== 'si')) partes.push(algoMas());
+      if (!yaDicho && !algoHay && !pideCita && !soloRepite && !DE_LA_RESERVA.test(sinSignos(texto)))
+        partes.push(sinDato);
+    }
     const atascado = borrador && !cambios.length && !partes.length && !listar && !soloRepite;
-    if (atascado && sesion.espera === 'si') {
+    if (atascado) {
       partes.push(
-        claves.has('confirmar') || /^si\b/.test(texto) || DA_LARGAS.test(texto) || pregunta
+        sesion.espera === 'si'
           ? `La cita aún no está reservada. Si está todo bien, ${segun('contesta', 'conteste')} solo «sí».`
-          : 'No he entendido qué hay que cambiar, así que la cita sigue igual y aún sin reservar.',
+          : 'La cita aún no está reservada: me falta un dato.',
       );
-    } else if (atascado) partes.push('La cita aún no está reservada: me falta un dato.');
+    }
     return [...partes, ...cambios.filter(Boolean), paso].join('\n\n');
   }
 
@@ -587,9 +575,8 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     nombre: Nombrado;
     leido: Lectura;
     entendido: Entendido;
-    duda: ReturnType<typeof quedaUnaDuda>;
   }): string[] {
-    const { sesion, cita, texto, sinSuNombre, leido, entendido, duda } = datos;
+    const { sesion, cita, texto, sinSuNombre, leido, entendido } = datos;
     const claves = new Set(entendido.peticiones.map((una) => una.clave));
     const cambios: string[] = [];
     const pregunta = PREGUNTA.test(texto);
@@ -624,7 +611,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       pregunta &&
       ((!claves.has('reservar') && [...claves].some((c) => c.startsWith('servicio'))) ||
         // «¿Tiene garantía la puesta a punto?» no la pide.
-        (Boolean(cita.servicio) && (PRECIO.test(texto) || duda === 'pregunta')));
+        (Boolean(cita.servicio) && (PRECIO.test(texto) || !PIDE_CAMBIARLO.test(texto))));
     const deAntes = cita.servicio;
     const { quiere, quita } = serviciosQueridos(sinSuNombre, deAntes, entendido.servicio);
     const juntos = soloPregunta ? [] : serviciosJuntos(sinSuNombre, deAntes, entendido.servicio);
@@ -653,7 +640,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       cita.servicio = undefined;
       sesion.servicioHablado = undefined;
       cambios.push('');
-    } else if (entendido.servicio === 'otro' && !cita.servicio && !claves.has('sin_dato')) {
+    } else if (entendido.servicio === 'otro' && !cita.servicio) {
       cambios.push('Ese servicio no está entre los que ofrecemos.');
     } else if (!cita.servicio && entendido.servicio !== 'otro' && sesion.servicioHablado) {
       cita.servicio = sesion.servicioHablado;
@@ -817,6 +804,10 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       cita.fecha = undefined;
       cambios.push('');
     } else if (cita.fecha && (leido.descarta.includes(cita.fecha) || !vale(cita, cita.fecha))) {
+      // Si era para dentro de semanas, se busca desde ahí y no desde hoy.
+      if (cita.fecha > sumarDias(hoy(), 6)) {
+        cita.periodo = { desde: cita.fecha, hasta: sumarDias(cita.fecha, BUSCAR_DIAS) };
+      }
       cita.fecha = undefined;
       // La hora que quería sirve para buscar otro día.
       if (cita.hora) cita.horas = [cita.hora];
@@ -1057,13 +1048,10 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     pregunta: boolean;
     quiere: boolean;
     cita: Borrador;
-    cambios: string[];
-    /** Queda algo en el mensaje que no es de la cita ni de la ficha. */
-    desconocido: boolean;
     /** El último servicio del que se ha hablado: «¿y cuánto tarda?». */
     hablado: string | undefined;
   }): string[] {
-    const { claves, texto, leido, pregunta, quiere, cita, cambios, desconocido, hablado } = datos;
+    const { claves, texto, leido, pregunta, quiere, cita, hablado } = datos;
     const temas = crearTemas(ficha, new Date(ahora()));
     // «Al jueves, ¿cuánto es?»: aunque el modelo solo vea la cita, el precio se contesta.
     const preguntaPrecio = pregunta && PRECIO.test(texto);
@@ -1074,7 +1062,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     const deOtro = [...claves].some((clave) => clave.startsWith('servicio'));
     const elegidos = temas.filter((tema) => {
       const preguntado = nombradoEn(texto) ?? cita.servicio ?? hablado;
-      if (tema.clave === 'sin_dato' && preguntaPrecio && preguntado && !desconocido) return false;
+      if (tema.clave === 'sin_dato' && preguntaPrecio && preguntado) return false;
       if (preguntaPrecio && !deOtro && tema.clave === `servicio_${preguntado}`) {
         return true;
       }
@@ -1091,8 +1079,8 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       if (tema.clave === 'horario') {
         return false;
       }
-      // «¿Puede ser el jueves?» ya queda contestado con las horas del jueves.
-      if (tema.clave === 'sin_dato') return !cambios.length || desconocido;
+      // Lo que no se sabe lo dice `contestar`, cuando ya se ve si algo lo ha contestado.
+      if (tema.clave === 'sin_dato') return false;
       if (tema.clave === 'direccion' || tema.clave === 'contacto') return pregunta;
       return true;
     });
@@ -1106,7 +1094,10 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     }
     const textos = finales.map((tema) => tema.texto);
     if (finales.some((tema) => tema.clave === 'horario')) {
-      textos.unshift(...leido.fechas.map((fecha) => textoAbre(ficha, fecha, hoy())));
+      textos.unshift(
+        ...(leido.fechaRara ? [leido.fechaRara] : []),
+        ...leido.fechas.map((fecha) => textoAbre(ficha, fecha, hoy())),
+      );
     }
     if (finales.some((tema) => tema.clave === 'sin_dato')) return textos;
     // Pidiendo cita, el resumen va debajo y la nota lo alejaría.
@@ -1116,19 +1107,9 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
   }
 
   const sinDato = crearTemas(ficha).find((tema) => tema.clave === 'sin_dato')?.texto ?? '';
-  const loSabido = () => ({
-    hoy: hoy(),
-    sabidas: [...DEL_TEXTO.map(([, patron]) => patron), COTIDIANAS],
-    precio: PRECIO,
-    propias: {
-      servicios: raices(ficha.servicios.flatMap((uno) => [uno.nombre, ...uno.tambien]).join(' ')),
-      // Con cuatro letras, «bici» también es «bicicletas».
-      soloPara: new Set(
-        palabrasDe(ficha.soloPara).flatMap((una) => (una.length > 3 ? [una.slice(0, 4)] : [])),
-      ),
-    },
-    descritas: raices(ficha.servicios.map((uno) => uno.descripcion).join(' ')),
-  });
+  const algoMas = () =>
+    `Si ${segun('pedías o preguntabas', 'pedía o preguntaba')} algo más, no tengo ese dato: para eso, ${llama}.`;
+  const sinSignos = (texto: string) => texto.replace(/[^\p{L} ]/gu, '').trim();
 
   /** Parte el mensaje si pide otra cita además de la que tiene entre manos. */
   function separarOtra(mensaje: string, entendido: Entendido, conBorrador: boolean) {
@@ -1245,6 +1226,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     return [
       ...avisos,
       `Esta es la cita:\n${lineas({ servicio, fecha: cita.fecha, hora: cita.hora ?? '', nombre: cita.nombre, telefono: cita.telefono })}`,
+      `Solo queda apuntado lo de esta lista. Si ${segun('has pedido o preguntado', 'ha pedido o preguntado')} algo más, no tengo ese dato: ${llama}.`,
       `¿La reservo? ${segun('Contesta', 'Conteste')} «sí», o ${segun('dime', 'dígame')} qué cambio.`,
     ].join('\n\n');
   }
@@ -1305,7 +1287,10 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
           const motivo = agenda.pega(servicio.id, { fecha, hora })?.motivo;
           return motivo === 'hora_ocupada' || motivo === 'no_cabe';
         });
-        if (cogida) avisos.push(`A las ${cogida} no queda sitio: te digo las ${buenas[0]}.`);
+        if (cogida)
+          avisos.push(
+            `A las ${cogida} no queda sitio: ${segun('te', 'le')} propongo las ${buenas[0]}.`,
+          );
       }
       if (buenas.length === 1) {
         cita.hora = buenas[0];
