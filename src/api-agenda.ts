@@ -44,7 +44,12 @@ const esquemaMover = z.object({ ...llave, ...momento });
 const esquemaAviso = z.object({
   nombre: nombre.optional(),
   contacto: textoCorto(200),
-  texto: z.string().trim().min(1, VACIO).max(2000),
+  motivo: z.string().trim().min(1, VACIO).max(2000),
+  frases: z
+    .array(z.object({ quien: z.enum(['cliente', 'bot']), texto: z.string().max(2000) }))
+    .max(20)
+    .optional(),
+  conversacion: llave.conversacion.optional(),
 });
 const esquemaHistorial = z.object({
   cita: z
