@@ -94,7 +94,9 @@ function tirada(
     const detras = mensaje.slice(una.fin);
     const siguiente = pegada(una, palabras[i + 1]);
     // «Nadia El Amrani», pero no «Ana El Lunes».
-    if (una.tal === 'El' && !primera && esMayuscula(siguiente) && siguiente) {
+    const loDaElModelo = delModelo.includes('el') && delModelo.includes(siguiente?.simple ?? '');
+    const conEl = una.tal === 'El' ? esMayuscula(siguiente) : una.simple === 'el' && loDaElModelo;
+    if (conEl && !primera && siguiente) {
       return !NO_ES_NOMBRE.has(siguiente.simple);
     }
     if (esNunca(una.simple) || SIGUE_HORA.test(detras)) return false;
@@ -232,7 +234,10 @@ function sinDescripcion(
     for (const una of palabras.slice(i + 1)) {
       const anterior = frase.at(-1) ?? palabras[i];
       if (!anterior || !/^\s+$/.test(mensaje.slice(anterior.fin, una.inicio))) break;
-      if (CORTA.test(una.simple)) break;
+      // «Soy de los que madrugan» sigue siendo una descripción.
+      const deLosQue =
+        una.simple === 'que' && /^(?:los|las|el|la|alguien|quien|una?|uno)$/.test(anterior.simple);
+      if (CORTA.test(una.simple) && !deLosQue) break;
       frase.push(una);
     }
     const [primera] = frase;

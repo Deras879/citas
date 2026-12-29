@@ -79,6 +79,12 @@ const compacto = (texto: string) => texto.toUpperCase().replace(/[^A-Z0-9]/g, ''
 const conGuion = (junto: string) => `${junto.slice(0, 5)}-${junto.slice(5)}`;
 const mezcla = (texto: string) => /\d/.test(texto) && /[A-Z]/i.test(texto);
 
+/** Lo que se puede leer en voz alta: «representa» no es un código y «wwjjeaffne» sí. */
+const SE_PRONUNCIA =
+  /^(?:(?:[BCDFGPT]R|CH|[BCDFGHJKMNPQRSTWXYZ])?[AE]{1,2}(?:NS|[NSRDZBCGMPXT])?)+$/;
+const CORRIENTES = /^(?:TARDE|ANTES|ENTRE|DESDE|MESES|PARTE|GENTE|TENER|TRAER|HACER|PASAR|SEMAN)$/;
+const esPalabra = (letras: string) => SE_PRONUNCIA.test(letras) || CORRIENTES.test(letras);
+
 /** El primero que hay: con su guion, todo junto o, si no, en dos grupos separados. */
 function buscarCodigo(
   mensaje: string,
@@ -105,7 +111,11 @@ function buscarCodigo(
           (tal === tal.toUpperCase() && mensaje !== mensaje.toUpperCase()) ||
           (loEspera && solo) ||
           // Al azar salen pocas vocales; en una palabra de verdad, una de cada dos letras.
-          (junto.match(/[AE]/g)?.length ?? 0) < 3
+          (junto.match(/[AE]/g)?.length ?? 0) < 3 ||
+          (/\s/.test(tal)
+            ? tal.split(/\s+/).some((mitad) => !esPalabra(compacto(mitad))) &&
+              !tal.split(/\s+/).some((mitad) => CORRIENTES.test(compacto(mitad)))
+            : !esPalabra(junto))
         );
       });
     // Entre dos que se pisan, la de más cifras y mayúsculas: «tarde» no es medio código.

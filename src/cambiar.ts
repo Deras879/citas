@@ -42,7 +42,11 @@ const LE_CAMBIA =
 const NO_LO_HAGAS =
   /\b(?:no|sin)(?: (?:me|la|lo|nos|te|quiero|quieras|hace falta|necesito|hay que|vayas a|queria|pido))* (?:cancel|anul|borr|elimin|quit|muev|mover|cambi|pas[ea]|toqu|hag)\p{L}*/gu;
 const NO_PUEDE_IR =
-  /\b(?:no|tampoco) (?:voy a |vamos a |creo que )?(?:puedo|podre|podemos|poder|podria|pueda) (?:ir|asistir|acudir|llegar|venir|pasar(?:me)?|estar)\b|\bno (?:ire|iremos|asistire|acudire|llego|voy|vamos)\b(?! a (?:querer|tener|pagar))|\bme (?:ha surgido|es imposible)\b|\bno me (?:da tiempo|viene bien|va bien) (?:la|esa|mi) (?:cita|hora)\b/u;
+  /\b(?:no|tampoco) (?:voy a |vamos a |creo que )?(?:puedo|podre|podemos|poder|podria|pueda) (?:ir|asistir|acudir|llegar|venir|pasar(?:me)?|estar|acercar(?:me|nos)|llevar(?:la|os|les))\b|\bno (?:ire|iremos|asistire|asistiremos|acudire|llegare|llego|voy|vamos)\b(?! a (?:querer|tener|pagar))|\b(?:me (?:ha surgido|es imposible)|se me ha complicado|tengo que faltar|no me (?:va a dar|dara) tiempo)\b|\bno me (?:da tiempo|viene bien|va bien) (?:la|esa|mi) (?:cita|hora)\b/u;
+
+/** «Quiero cambiar la hora», «necesito otro día»: sin una cita a medias, es la que ya tiene. */
+export const CAMBIA_CUANDO =
+  /\b(?:cambi|modific|corrig)\p{L}*(?: (?:la|el|mi|de|del|una|esta|esa)){0,3} (?:hora|dia|fecha|horario)\b|\b(?:quiero|quisiera|querria|queria|necesito|necesitaria|prefiero|busco|dame|me das|me dais|ponme|puede ser|podria ser)(?: \p{L}+)? otr[oa] (?:hora|dia|fecha)\b/u;
 
 const MIRA =
   '(?:ver|mirar|consultar|comprobar|confirmar|revisar|saber|ensen\\p{L}*|muestra\\p{L}*|mostrar\\p{L}*|dime|decirme|recuerd\\p{L}*|recordar\\p{L}*|busca\\p{L}*|mira(?:me)?|encontrar)';
@@ -68,10 +72,10 @@ export const NO_TIENE_CODIGO =
   /\b(?:no|ni|nunca|tampoco)\b(?: \p{L}+){0,4} (?:tengo|se|encuentro|recuerdo|acuerdo|guarde|apunte|llego|dieron|disteis|diste|aparece|idea)\b|\b(?:perdi|perdido|olvid\p{L}*|borre|borrado|extravi\p{L}*)\b|\bsin (?:el |ese |ningun )?codigo\b|\b(?:que|cual|donde|como)\b.{0,25}\bcodigo\b/u;
 /** Otro dato de la cita que la agenda no cambia. */
 export const OTRO_DATO_DE_LA_CITA =
-  /\ba nombre de\b|\b(?:cambi|modific|corrig|equivoc|pon)\p{L}*\b(?: \p{L}+){0,4} (?:nombre|apellidos?|telefono|movil|numero|servicio)\b|\b(?:nombre|apellidos?|telefono|movil|numero|servicio)\b(?: \p{L}+){0,3} (?:mal|equivocad[oa]|otro|incorrecto)\b/u;
+  /\ba nombre de\b|\b(?:cambi|modific|corrig|equivoc|pon)\p{L}*\b(?: \p{L}+){0,4} (?:nombre|apellidos?|telefono|movil|numero|servicio)\b|\b(?:nombre|apellidos?|telefono|movil|numero|servicio)\b(?: \p{L}+){0,3} (?:mal|equivocad[oa]|otro|incorrecto)\b|\b(?:mal|puse|puesto|apuntado)(?: \p{L}+){0,3} (?:nombre|apellidos?|telefono|movil|numero)\b|\bmi (?:nombre|apellido|telefono|movil|numero)(?: \p{L}+)? (?:es|era|no es)\b|\b(?:telefono|movil|numero|nombre) (?:bueno|correcto|nuevo|de verdad)\b/u;
 /** «Déjala como está», «al final sí voy». */
 export const COMO_ESTABA =
-  /\b(?:dej|qued|mant|conserv)\p{L}*\b.{0,20}\b(?:como (?:esta|estaba|tenia|la tenia)|igual|asi|la que (?:tengo|tenia|hay|habia))\b|\bme (?:la )?quedo con (?:la|el|esa)\b|\b(?:al final|ahora) si (?:que )?(?:puedo|voy|vamos|podre|podemos|quiero ir)\b|\bsi (?:que )?(?:voy a ir|puedo ir|ire|podre ir)\b|\b(?:mantenla|dejala|dejadla|dejela|dejalo|dejadlo)\b(?! (?:en|a|para|el|por|mejor)\b)|\bcancela el cambio\b|\bme (?:arrepiento|he arrepentido|lo he pensado)\b/u;
+  /(?<!\bno (?:\p{L}+ )?)\b(?:conserv|manten|manteng|mantien)\p{L}*|\bme l[ao] quedo\b|\b(?:quedarme(?:la|lo)?|quedarnosla|quedame(?:la|lo))\b|\b(?:prefiero|prefieres|mejor|quiero|queria|voy a|vamos a|querria) (?:no tocar\p{L}*|dejar(?:la|lo))\b(?! (?:en|a|para|el|por)\b)|\bno (?:la |lo )?(?:quiero |queremos )?(?:perder|toques|toqueis)\p{L}*|\bal final (?:si )?(?:que )?(?:voy|vamos|puedo|podemos|podre|podremos|ire|iremos|me viene bien)\b|(?<!\b(?:no|quiero|puedo|para) )\b(?:ire|iremos|voy a ir|vamos a ir)\b(?! (?:el|al?|manana|otro|mejor|mas)\b)|\b(?:dej|qued|mant|conserv)\p{L}*\b.{0,20}\b(?:como (?:esta|estaba|tenia|la tenia)|igual|asi|la que (?:tengo|tenia|hay|habia))\b|\bme (?:la )?quedo con (?:la|el|esa)\b|\b(?:al final|ahora) si (?:que )?(?:puedo|voy|vamos|podre|podemos|quiero ir)\b|\bsi (?:que )?(?:voy a ir|puedo ir|ire|podre ir)\b|\b(?:mantenla|dejala|dejadla|dejela|dejalo|dejadlo)\b(?! (?:en|a|para|el|por|mejor)\b)|\bcancela el cambio\b|\bcomo estaba\b|\b(?:seguimos con|sigue en pie|olvida(?:d|te)? (?:lo|eso|de)|entonces voy|la necesito)\b|\bprefiero la (?:de antes|que tenia|que tengo|mia)\b|^(?:nada|para|deja|espera)(?:[, ]+(?:nada|para|deja|espera))+[.!]*$|\bme (?:arrepiento|he arrepentido|lo he pensado)\b/u;
 export const RECUPERA =
   /\b(?:recuper|restaur|reactiv|deshac|deshaz|descancel|restablec)\p{L}*|\bvuelv\p{L}* a (?:pon|reserv|activ|apunt)\p{L}*|\bvolver a (?:pon|reserv|activ|apunt|ten)\p{L}*|\bme (?:arrepiento|he arrepentido|he equivocado)\b/u;
 /** Pregunta qué horas hay, así que no basta con proponerle la misma. */
@@ -131,7 +135,10 @@ const EL_DIA = `(?:para )?(?:el |del? )?(?:proximo )?${FECHA}`;
 /** «Mi cita del jueves», «la que tengo el jueves a las 10»: qué cita es, y no adónde va. */
 const ORIGEN = new RegExp(
   [
-    `\\b(?:${CITA}${DE_QUE}|la|lo) (?:del?|de el) (?:proximo )?${FECHA}${HORA}(?=,? (?:al?|para|por|y|pero|no|que)\\b|[,.;!?]|$)`,
+    `\\b(?:${CITA}${DE_QUE}|la|lo) (?:del?|de el) (?:proximo )?${FECHA}${HORA}(?=,? (?:al?|para|por|y|pero|no|que)\\b|[,.;!?]|$|.*\\b(?:a las? \\S|${DIA}\\b))`,
+    // «No voy a poder ir el jueves 4 a las 10. ¿Podemos dejarlo para el viernes?».
+    `\\b(?:no|tampoco)(?: \\p{L}+){0,4} (?:ir|venir|asistir|acudir|llegar|voy|ire|puedo)(?: a (?:la|mi) cita)? (?:el |este )?${FECHA}${HORA}?(?! (?:ni|y|o) )(?=.*\\b(?:a las? \\S|${DIA}\\b))`,
+    `\\ben (?:vez|lugar) del? (?:el )?(?:proximo )?${FECHA}${HORA}?`,
     `\\b(?:${CITA}|la)${DE_QUE} ${TIENE} ${EL_DIA}${HORA}?`,
     `\\b${TIENE} (?:una |la )?${CITA}${DE_QUE} ${EL_DIA}${HORA}?`,
     `\\b(?:${CITA}${DE_QUE}|la|lo) (?:del?|de el) (?:proximo )?${FECHA}`,
@@ -186,15 +193,20 @@ const frases = (verbos: string) =>
   );
 const SIES = { mover: frases(VERBOS.mover), cancelar: frases(VERBOS.cancelar) };
 
-/** El «sí» a mover o a cancelar. Igual que al reservar, solo valen frases enteras de una lista. */
-export function esSiA(que: 'mover' | 'cancelar', mensaje: string): boolean {
+/**
+ * El «sí» a mover o a cancelar. Igual que al reservar, solo valen frases enteras de una lista. Con
+ * `claro` tiene que decir «sí» o nombrar la acción.
+ */
+export function esSiA(que: 'mover' | 'cancelar', mensaje: string, claro = false): boolean {
   if (mensaje.includes('..')) return false;
   const texto = normalizar(mensaje)
     .replace(/[.,!¡]/g, ' ')
     .replace(/ +/g, ' ')
     .trim();
   if (SIES[que].has(texto)) return true;
-  // «Resérvala», a «¿La cancelo?», no se sabe qué quiere decir.
-  if (que === 'cancelar' && /reserv|viene|me va/.test(texto)) return false;
+  // «Resérvala», «la quiero» o «así está bien», a «¿La cancelo?», no se sabe qué quieren decir.
+  if (que === 'cancelar' && /reserv|viene|me va|quiero|\basi\b(?! es\b)/.test(texto)) return false;
+  // Tras decir algo que no se entendió, «vale, gracias» puede cerrar la charla y no confirmar.
+  if (claro && !/^si+p?\b|confirm/.test(texto)) return false;
   return esSi(mensaje);
 }

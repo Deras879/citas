@@ -70,7 +70,8 @@ export function reescribir(normal: string, hoy: string, esperaDia: boolean): str
   texto = texto
     .replace(/\bx (?=(?:la|el)\b)/g, 'por ')
     .replace(/\b(?:xa|pa)(?= )/g, 'para')
-    .replace(/\bpal(?= )/g, 'para el');
+    .replace(/\bpal(?= )/g, 'para el')
+    .replace(/\bde madrugada\b/g, 'de la madrugada');
 
   // «Seis cero cero…», cifra a cifra.
   texto = texto.replace(

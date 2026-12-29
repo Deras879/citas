@@ -81,7 +81,8 @@ Con las fechas dudosas el bot dice cuál ha entendido:
 
 Una cita se abre con el código que se da al reservarla, escrito como sea: en minúsculas, sin guion o dentro de una frase. También se pueden tocar sin repetirlo las que se han reservado en esa misma conversación. Sin código no se enseña ni se cambia nada, aunque se sepan el nombre y el teléfono o se diga ser el dueño, y la respuesta es la misma exista o no la cita.
 
-- Antes de mover o cancelar, el bot repite qué cita es y qué va a pasar, y espera un «sí» de una lista cerrada (`esSiA`, en `src/cambiar.ts`).
+- Antes de mover o cancelar, el bot repite qué cita es y qué va a pasar, y espera un «sí» de una lista cerrada (`esSiA`, en `src/cambiar.ts`). Si ante ese resumen se dice algo que no entiende, después ya no basta con un «vale»: hace falta un «sí» o nombrar la acción.
+- Si no entiende la hora que se pide («a las 25:00»), lo dice y no pone otra.
 - «Cita movida» y «Cita cancelada» se escriben cada una en un solo sitio, con lo que devuelve la agenda. Si la agenda no lo hace, no salen.
 - «Al viernes», sin hora, propone la misma hora si está libre. «A las 12», sin día, es el mismo día. «La del jueves» dice qué cita es, y no adónde va.
 - Si otra conversación cambia la cita entre el resumen y el «sí», ese «sí» no vale: se vuelve a preguntar.

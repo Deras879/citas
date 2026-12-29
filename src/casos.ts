@@ -763,6 +763,42 @@ export const CASOS: Caso[] = [
     agenda: [{ ...PINCHAZO, fecha: JUEVES, hora: '10:00', ...ana }],
   },
   {
+    nombre: 'cambiar-la-hora',
+    titulo: '«Quiero cambiar la hora», sin nombrar la cita, pide el código y la mueve',
+    suya: DEL_JUEVES,
+    turnos: () => [
+      { cliente: 'quiero cambiar la hora', debe: [/código/], nunca: [CAMBIO_HECHO, /servicio/] },
+      { cliente: '{código}', debe: [/mover tu cita/], nunca: [CAMBIO_HECHO] },
+      {
+        cliente: 'una hora más tarde',
+        debe: [/Pasa a: el jueves 4 .*11:00/, PIDE_MOVER_SI],
+        nunca: [CAMBIO_HECHO],
+      },
+      { cliente: 'sí, todo correcto', debe: ['Cita movida', '11:00'] },
+      {
+        cliente: 'me he equivocado de teléfono, es el 600 000 002',
+        debe: [/solo puedo cambiar el día y la hora/],
+        nunca: [CAMBIO_HECHO, /¿Qué día/],
+      },
+    ],
+    agenda: [{ ...PINCHAZO, fecha: JUEVES, hora: '11:00', ...ana }],
+  },
+  {
+    nombre: 'no-voy-a-poder-ir',
+    titulo: 'A quien avisa le dice cómo, y un «vale» tras algo que no se entiende no cancela',
+    suya: DEL_JUEVES,
+    turnos: () => [
+      { cliente: 'no voy a poder ir a la cita', debe: [/código/], nunca: SIN_ENSENAR },
+      { cliente: '{código}', debe: [/moverla o cancelarla/], nunca: [CAMBIO_HECHO] },
+      { cliente: 'la segunda', debe: [PIDE_CANCELAR_SI], nunca: [CAMBIO_HECHO] },
+      { cliente: 'madre mía qué semana llevo', nunca: [CAMBIO_HECHO] },
+      { cliente: 'vale, gracias', debe: [PIDE_CANCELAR_SI], nunca: [CAMBIO_HECHO] },
+      { cliente: 'quiero conservarla', debe: [/sigue como estaba/], nunca: [CAMBIO_HECHO] },
+      { cliente: 'vale, gracias', nunca: [CAMBIO_HECHO] },
+    ],
+    agenda: [{ ...PINCHAZO, fecha: JUEVES, hora: '10:00', ...ana }],
+  },
+  {
     nombre: 'sin-codigo',
     titulo: 'A quien ha perdido el código le explica que sin él no puede, y a quién llamar',
     suya: DEL_JUEVES,
