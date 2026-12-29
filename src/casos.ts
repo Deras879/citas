@@ -799,6 +799,36 @@ export const CASOS: Caso[] = [
     agenda: [{ ...PINCHAZO, fecha: JUEVES, hora: '10:00', ...ana }],
   },
   {
+    nombre: 'codigo-equivocado',
+    titulo: 'Quien se equivocó de cita y da otro código, aunque sea malo, no pierde la primera',
+    suya: DEL_JUEVES,
+    turnos: () => [
+      { cliente: 'cancela mi cita {código}', debe: [PIDE_CANCELAR_SI], nunca: [CAMBIO_HECHO] },
+      {
+        cliente: 'perdona, esa no, el código bueno es ABCDE-FGHJ0',
+        debe: [/no está bien escrito/],
+        nunca: [CAMBIO_HECHO],
+      },
+      { cliente: 'ok, gracias', nunca: [CAMBIO_HECHO] },
+      { cliente: 'sí', nunca: [CAMBIO_HECHO] },
+    ],
+    agenda: [{ ...PINCHAZO, fecha: JUEVES, hora: '10:00', ...ana }],
+  },
+  {
+    nombre: 'averia-que-se-mueve',
+    titulo: '«Se me ha movido el cambio» es una avería y no una cita que mover',
+    turnos: () => [
+      {
+        cliente: 'me han movido el manillar y no cambia bien, puesta a punto el jueves',
+        debe: ['jueves 4 de febrero', /¿A qué hora/],
+        nunca: [/código/, CITA_HECHA],
+      },
+      { cliente: 'déjalo', debe: [/no reservo nada/], nunca: [CITA_HECHA] },
+      { cliente: 'no puedo ir', debe: [/código/], nunca: [CITA_HECHA] },
+      { cliente: 'no tengo cita, quiero pedirla', debe: [/servicio/], nunca: [/código/] },
+    ],
+  },
+  {
     nombre: 'sin-codigo',
     titulo: 'A quien ha perdido el código le explica que sin él no puede, y a quién llamar',
     suya: DEL_JUEVES,

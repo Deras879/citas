@@ -158,7 +158,9 @@ export function leerCodigos(mensaje: string, loEspera = false): CodigosLeidos {
     }
   }
 
-  if (!codigos.length && (loEspera || /\bc[oó]digo(?!\p{L})/iu.test(mensaje))) {
+  // «Es ABCDE-FGHJ0»: con esa forma es un código aunque no lo diga.
+  const conForma = (limpio.match(/\b[a-z0-9]{4,6}[-–][a-z0-9]{4,6}\b/gi) ?? []).some(mezcla);
+  if (!codigos.length && (loEspera || conForma || /\bc[oó]digo(?!\p{L})/iu.test(mensaje))) {
     limpio = limpio.replace(
       /(?<![\p{L}\p{N}/:+])[a-z0-9]{2,14}(?:[-–—_][a-z0-9]{2,12})?(?![\p{L}\p{N}/:])/giu,
       (todo, inicio: number) => {

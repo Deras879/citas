@@ -568,7 +568,7 @@ export function hablaDeOtros(
     if (fecha || propias.has(una.simple) || NO_ES_NOMBRE.has(una.simple)) return false;
     if (suyos.some((suyo) => palabrasDe(suyo)[0] === una.simple)) return false;
     const vacias =
-      /^(?:bien|mal|peor|mas|menos|cada|todo|toda|alguien|gente|libre|hueco|sitio|cita|citas|algun[oa]?|vuestr[oa]s?|nuestr[oa]s?|mi[oa]s?|tuy[oa]s?|sus?|tus?|mis|al|unos|unas|entonces|abierto|antes|siempre|reserva|dentro|aqui|alli|aquella?|es[oa]s|est[oa]s|algo|recogerla|recogerlo|traerla|ayer|\p{L}{1,2})$/u;
+      /^(?:bien|mal|peor|mas|menos|cada|todo|toda|alguien|gente|libre|hueco|sitio|cita|citas|algun[oa]?|vuestr[oa]s?|nuestr[oa]s?|mi[oa]s?|tuy[oa]s?|sus?|tus?|mis|al|unos|unas|entonces|abierto|antes|siempre|reserva|dentro|aqui|alli|aquella?|es[oa]s|est[oa]s|algo|recogerla|recogerlo|traerla|ayer|ahora|arriba|abajo|hace|siempre|despues|luego|\p{L}{1,2})$/u;
     return !vacias.test(una.simple) && (admiteMinuscula || esMayuscula(una));
   };
   const seguido = palabras.map((una) => una.simple).join(' ');
@@ -587,7 +587,13 @@ export function hablaDeOtros(
     /\b(?:quiero|quisiera|querria|queria|necesito|hazme|ponme|dame|otra|nueva|pedir) (?:\p{L}+ )?(?:cita|hora)\b/u.test(
       texto,
     ) && !toca;
+  // «Y la de Leo, ¿a qué hora es?», «cancela la de leo».
+  const deLaCita = toca || /\b(?:hora|dia|cuando|cita|codigo|ver|ensename)\b/.test(texto);
+  // «¿Y Leo Paz cuándo tiene?».
+  const alguienTiene = /\b(?:cuando|que hora|que dia) (?:tiene|viene|va|vendra)\b/.test(texto);
   return (
+    (alguienTiene && palabras.some((_, i) => i > 0 && deAlguien(i, false))) ||
+    (deLaCita && trasCada(/\b(?:la|lo) de /g, toca)) ||
     trasCada(
       /(?<!\bsi )\b(?:viene|llega|vendra|venia|tiene (?:la |una |su )?(?:cita|reserva)|tenia (?:la |una )?cita|le toca a) (?:a )?/g,
       true,
