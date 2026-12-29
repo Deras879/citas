@@ -184,6 +184,40 @@ button[aria-busy="true"] {
   outline-offset: 2px;
 }
 
+/* En un móvil bajo, el resumen de la cita tiene que caber entero con su pregunta. */
+@media (max-height: 700px) and (max-width: 480px) {
+  body {
+    font-size: 16px;
+    line-height: 1.4;
+  }
+
+  header {
+    padding-block: 8px;
+  }
+
+  header .rueda {
+    width: 32px;
+    height: 32px;
+  }
+
+  h1 {
+    font-size: 1.25rem;
+  }
+
+  main {
+    padding-bottom: 8px;
+  }
+
+  #mensajes {
+    padding: 8px;
+  }
+
+  .mensaje {
+    max-width: 94%;
+    padding-inline: 12px;
+  }
+}
+
 @media (hover: hover) {
   button:not([aria-busy="true"]):hover {
     background: var(--cuadro-oscuro);

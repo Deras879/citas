@@ -273,6 +273,8 @@ export function leerNombre(
     cambia: boolean;
     telefono: boolean;
     conServicio: boolean;
+    /** Está pidiendo una cita y aún no se sabe para quién. */
+    aMedias: boolean;
     /** Lo que queda sin fechas, horas ni teléfono. */
     resto: string;
   },
@@ -466,6 +468,18 @@ export function leerNombre(
       if (nombre?.includes(' ')) return { nombre };
       if (nombre) break;
     }
+  }
+  // «Sara Lino» y nada más, mientras se le pregunta el día y sin que el modelo lo vea.
+  const soloNombre =
+    /^\p{Lu}[\p{L}\p{M}'’-]+(?: (?:de |del |la |las |los |y |El )*\p{Lu}[\p{L}\p{M}'’-]+){1,4}[.!]?$/u;
+  const sinRaras = palabras.every(
+    ({ simple }) =>
+      simple === 'el' || PARTICULA.test(simple) || !(esNunca(simple) || propias.has(simple)),
+  );
+  const esEpoca = new RegExp(`^${EPOCAS}`, 'u').test(texto);
+  if (datos.aMedias && !actual && sinRaras && !esEpoca && soloNombre.test(mensaje.trim())) {
+    const nombre = desde(0);
+    if (nombre) return { nombre };
   }
   if (!loEspera || cambia || /^no\b/.test(texto)) return { visto };
   // Se le ha pedido el nombre y contesta con él y poco más.

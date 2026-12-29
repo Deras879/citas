@@ -95,7 +95,8 @@ test('«quiero una yo», hablando de citas, empieza la reserva', () => {
 test('los datos que llegan antes que el día se reconocen, sin repetir la lista', () => {
   const { di } = empezar();
   const lista = di('un pinchazo', { servicio: 'pinchazo' });
-  const conSuNombre = di('Nadia El Amrani', { nombre: 'Nadia El Amrani' });
+  // Aunque el modelo no vea que es un nombre.
+  const conSuNombre = di('Nadia El Amrani');
   assert.match(conSuNombre, /Apunto el nombre \(Nadia El Amrani\).*¿el lunes 1 de febrero/s);
   assert.doesNotMatch(conSuNombre, /\n- /);
   const conTelefono = di('600 000 025');

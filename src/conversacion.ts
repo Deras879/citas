@@ -543,7 +543,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       );
     }
     gestion.destino = destinoVacio(suya);
-    const cambios = dichos.flatMap((dicho) => apuntarDestino(gestion, suya, dicho, new Set(), ''));
+    const cambios = dichos.flatMap((dicho) => apuntarDestino(gestion, suya, dicho, ''));
     const paso = repasar(gestion, suya);
     const inicio =
       gestion.espera === 'si'
@@ -573,7 +573,6 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     gestion: Gestion,
     { cita: actual }: Hecha,
     mensaje: string,
-    claves: Set<string>,
     nombre: string,
   ): string[] {
     const { destino } = gestion;
@@ -606,7 +605,8 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       cita: destino,
       texto,
       leido,
-      claves,
+      // De quién es la cita ya se sabe: que el modelo la crea de otro no quita el día que dice.
+      claves: new Set(),
       pregunta,
     });
     const daHora = Boolean(leido.horas.length || leido.rango || leido.elige);
@@ -813,8 +813,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     }
 
     const informado = dudas(texto, entendido, suya.cita.servicio.id);
-    const cambios =
-      que === 'mover' ? apuntarDestino(gestion, suya, mensaje, claves, entendido.nombre) : [];
+    const cambios = que === 'mover' ? apuntarDestino(gestion, suya, mensaje, entendido.nombre) : [];
     if (que === 'mover' && !cambios.length && !informado.length && !pregunta) {
       if (gestion.espera === 'si' && niega) {
         gestion.destino = destinoVacio(suya);
@@ -847,7 +846,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
   function apuntaAlgo(gestion: Gestion, suya: Hecha, mensaje: string): boolean {
     const destino = structuredClone(gestion.destino) ?? destinoVacio(suya);
     const prueba: Gestion = { ...gestion, destino };
-    return apuntarDestino(prueba, suya, mensaje, new Set(), '').length > 0;
+    return apuntarDestino(prueba, suya, mensaje, '').length > 0;
   }
 
   /** Único sitio del que sale un «movida», y siempre con lo que devuelve la agenda. */
@@ -937,7 +936,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       cancelar: segun('cancelar tu cita', 'cancelar su cita'),
     };
     const quiero = que ? para[que] : segun('mover o cancelar tu cita', 'mover o cancelar su cita');
-    return `Para ${quiero} necesito su código: las diez letras y números que ${segun('te', 'le')} di al reservarla. ¿Cuál es?\n\nDe momento no he cambiado ni cancelado nada. Si no lo ${segun('tienes', 'tiene')}, ${llama}.`;
+    return `Para ${quiero} necesito su código, las diez letras y números que ${segun('te', 'le')} di al reservarla. ¿Cuál es?\n\nDe momento no he cambiado ni cancelado nada. Si no lo ${segun('tienes', 'tiene')}, ${llama}.`;
   };
   const sigueElCodigo = () =>
     `Para seguir con ${segun('tu', 'su')} cita, ${segun('dime', 'dígame')} su código. No he cambiado ni cancelado nada.`;
@@ -1006,6 +1005,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       cambia: CAMBIA.test(texto),
       telefono: Boolean(leido.telefono),
       conServicio: Boolean(borrador?.servicio),
+      aMedias: Boolean(borrador),
       resto: leido.resto,
     });
     /** Donde se buscan los servicios: «Paz Cadena» no pide un cambio de cadena. */
@@ -1136,6 +1136,16 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       const noLeVale = NO_LE_VALE.test(texto) && !servicioPreguntado && !nombraOtro;
       if (quiereOtra) siguiente = empezarOtra(sesion, hecha, sinSuNombre, leido);
       else if (noLeVale) return cambiarLaHecha(sesion, mensaje);
+      // «¿Y puede ser una hora más tarde?» se cuenta desde la que tiene.
+      else if (
+        !pideLaSuya &&
+        !servicioPreguntado &&
+        !nombraOtro &&
+        !claves.has('despedida') &&
+        (!pregunta || (PIDE_MOVER.test(texto) && !PRECIO.test(texto))) &&
+        apuntaAlgo({ dichos: [] }, hecha, mensaje)
+      )
+        return cambiarLaHecha(sesion, mensaje);
       else {
         const suya = pideLaSuya || sobreOtra || tocaCita || pideCita || claves.has('reservar');
         const seDespide = claves.has('despedida') && !tocaCita && !daDatos;

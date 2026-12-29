@@ -306,6 +306,34 @@ test('con varias citas pregunta cuál, y no se equivoca de cita', () => {
   assert.equal(agenda.ver({ codigo: otra.codigo, conversacion: 'x' }).estado, 'activa');
 });
 
+test('lo que se diga de la recién hecha se cuenta desde ella, y hablar de otra cosa no la mueve', () => {
+  const recien = () => {
+    const charla = empezar();
+    charla.di('Pinchazo el viernes a las 12, soy Ana Ruiz, 600 000 001', { nombre: 'Ana Ruiz' });
+    charla.di('sí');
+    return charla;
+  };
+  for (const [mensaje, destino] of [
+    ['uy, ¿y puede ser una hora más tarde?', 'viernes 5 de febrero a las 13:00'],
+    ['¿y al día siguiente?', 'sábado 6 de febrero a las 12:00'],
+    ['mejor a las 11', 'viernes 5 de febrero a las 11:00'],
+    ['la quiero el lunes', 'lunes 8 de febrero a las 12:00'],
+  ] as const) {
+    for (const clave of CLAVES) {
+      const respuesta = recien().di(mensaje, { claves: [clave] });
+      assert.ok(respuesta.includes(`Pasa a: el ${destino}`), `${clave}: ${mensaje}`);
+    }
+  }
+  for (const [mensaje, clave] of [
+    ['¿abrís el lunes?', 'horario'],
+    ['¿puedo llegar una hora antes?', 'sin_dato'],
+    ['gracias, hasta el viernes', 'despedida'],
+    ['¿cuánto cuesta una puesta a punto el lunes?', 'servicio_puesta-a-punto'],
+  ] as const) {
+    assert.doesNotMatch(recien().di(mensaje, { claves: [clave] }), /¿La muevo\?/, mensaje);
+  }
+});
+
 test('una cita nueva a medias espera, y se retoma después', () => {
   const { di, codigo, cambios } = conCita();
   di('quiero una puesta a punto el viernes', { servicio: 'puesta-a-punto' });
