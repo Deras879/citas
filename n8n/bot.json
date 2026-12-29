@@ -126,7 +126,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ {\n  sesion: $('Llega un mensaje').item.json.body.sesion,\n  mensaje: $('Llega un mensaje').item.json.body.mensaje,\n  vez: $('Llega un mensaje').item.json.body.vez,\n  entendido: $json.entendido\n} }}",
+        "jsonBody": "={{ {\n  sesion: $('Llega un mensaje').item.json.body.sesion,\n  mensaje: $('Llega un mensaje').item.json.body.mensaje,\n  vez: $('Llega un mensaje').item.json.body.vez,\n  id: $('Llega un mensaje').item.json.body.id,\n  entendido: $json.entendido\n} }}",
         "options": {
           "timeout": 5000
         }

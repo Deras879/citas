@@ -2,7 +2,8 @@
 <html lang="es">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#084c59" />
     <title>{{negocio}}: chat</title>
     <link rel="icon" href="/rueda.svg" type="image/svg+xml" />
     <link rel="preload" href="/letra/barlow-400.woff2" as="font" type="font/woff2" crossorigin />
@@ -11,27 +12,47 @@
     <link rel="stylesheet" href="/chat.css" />
     <script type="module" src="/chat.js"></script>
   </head>
-  <body>
+  <body data-trato="{{trato}}" data-telefono="{{telefono}}" data-correo="{{correo}}" data-maximo="{{maximo}}">
     <header>
       <img class="rueda" src="/rueda.svg" alt="" width="44" height="44" />
-      <div>
+      <div class="quien-es">
         <h1>{{negocio}}</h1>
         <p>Asistente automático</p>
       </div>
+      <button id="borrar" type="button" hidden>Borrar<span class="solo-lector"> la conversación</span></button>
     </header>
     <main>
       <div id="mensajes" role="log" aria-label="Conversación">
-        <p class="mensaje bot">{{saludo}}</p>
+        <div class="mensaje bot bienvenida">
+          <p class="texto">{{saludo}}</p>
+          <div class="opciones final">
+            <button type="button" data-dice="Quiero una cita">Quiero una cita</button>
+            <button type="button" data-dice="¿Qué servicios y precios hay?">Servicios y precios</button>
+            <button type="button" data-dice="¿Cuál es el horario?">Horario</button>
+            <button type="button" data-dice="Quiero mover mi cita">Mover mi cita</button>
+            <button type="button" data-dice="Quiero cancelar mi cita">Cancelar mi cita</button>
+            <button type="button" data-dice="Avisa al dueño">Dejar un aviso al dueño</button>
+          </div>
+        </div>
       </div>
-      <p id="aviso" role="status"></p>
       <form id="formulario" autocomplete="off">
-        <label for="texto">Mensaje</label>
+        <button id="bajar" type="button" hidden>Ver la respuesta</button>
+        <p id="aviso" role="status"></p>
         <div class="fila">
-          <input id="texto" name="texto" maxlength="1000" enterkeyhint="send" />
+          <label for="texto" class="solo-lector">Tu mensaje</label>
+          <textarea id="texto" name="texto" rows="1" enterkeyhint="send" placeholder="Escribe aquí" aria-describedby="aviso"></textarea>
           <button type="submit"><span class="letrero">Enviar</span></button>
         </div>
       </form>
     </main>
-    <noscript>Este chat necesita JavaScript.</noscript>
+    <dialog id="confirmar" aria-labelledby="pregunta-borrar" aria-describedby="detalle-borrar">
+      <h2 id="pregunta-borrar">¿Borrar la conversación?</h2>
+      <p id="detalle-borrar"></p>
+      <div class="fila">
+        <button id="conservar" type="button">Conservarla</button>
+        <button id="borrar-ya" type="button">Borrarla</button>
+      </div>
+    </dialog>
+    <noscript>Este chat necesita JavaScript. Para hablar con el equipo: {{telefono}}.</noscript>
   </body>
 </html>

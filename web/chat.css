@@ -1,19 +1,26 @@
-body {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
+html {
+  /* La conversación es lo único que se desplaza. */
+  overflow: hidden;
+  background: var(--suelo);
 }
 
-header,
-main {
-  padding-inline: max(16px, 50% - 21rem);
+body {
+  --margen: max(16px, 50% - 22rem);
+  position: fixed;
+  top: var(--arriba, 0);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: var(--alto, 100dvh);
 }
+
+/* --- Cabecera --- */
 
 header {
   display: flex;
-  gap: 16px;
+  gap: 12px;
   align-items: center;
-  padding-block: 12px;
+  padding: 12px var(--margen);
   background: var(--cuadro-oscuro);
   color: #fff;
 }
@@ -26,71 +33,397 @@ header .rueda {
   background: var(--papel);
 }
 
+.quien-es {
+  flex: 1;
+  min-width: 0;
+}
+
 h1 {
   font-size: 1.5rem;
   line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
-header p {
+.quien-es p {
   color: var(--bruma);
   font-size: 0.95rem;
 }
+
+#borrar {
+  flex: none;
+  min-height: 44px;
+  padding-inline: 16px;
+  border: 2px solid #6fa0ab;
+  background: none;
+}
+
+/* --- La conversación --- */
 
 main {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  padding-block: 16px;
 }
 
 #mensajes {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: 8px;
+  min-height: 0;
   overflow: hidden auto;
-  padding: 16px;
-  border-radius: 16px;
+  overscroll-behavior: contain;
+  padding: 16px var(--margen);
   background: var(--suelo);
   scrollbar-color: #9db3b7 transparent;
   scrollbar-width: thin;
 }
 
+#mensajes:focus-visible {
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 5px var(--tinta);
+}
+
+.mensaje {
+  flex: none;
+}
+
+/* Los saltos de línea de una respuesta ya son párrafos. */
+.bot {
+  white-space: normal;
+}
+
+/* Al cambiar quien habla hay más aire que entre dos mensajes del mismo. */
+.mensaje + .cliente,
+.cliente + .bot {
+  margin-top: 4px;
+}
+
+.parrafo + .parrafo,
+.logrado + .parrafo {
+  margin-top: 12px;
+}
+
+.logrado {
+  font-size: 1.4rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.dato {
+  display: grid;
+  grid-template-columns: 5rem 1fr;
+  align-items: baseline;
+}
+
+.dato .que {
+  color: var(--tinta-suave);
+}
+
+.dato > :last-child {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.punto {
+  position: relative;
+  padding-left: 16px;
+}
+
+.punto::before {
+  position: absolute;
+  top: 0.62em;
+  left: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cuadro);
+  content: "";
+}
+
+.mensaje a {
+  color: var(--cuadro);
+  font-weight: 600;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+/* El reflectante: lo que ahora le toca guardar a quien ha reservado. */
+.codigo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-block: 4px;
+}
+
+.codigo strong {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--reflectante);
+  font-size: 1.2rem;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+/* --- Botones dentro de la conversación --- */
+
+.opciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding-block: 4px;
+}
+
+.opciones.final {
+  padding-top: 12px;
+}
+
+.opciones .titulo {
+  flex-basis: 100%;
+  font-weight: 600;
+}
+
+.opciones button,
+.codigo button {
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 2px solid var(--cuadro);
+  background: var(--papel);
+  color: var(--cuadro);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  text-align: left;
+}
+
+.codigo button {
+  min-width: 6.5rem;
+  text-align: center;
+}
+
+.opciones .principal {
+  background: var(--cuadro);
+  color: #fff;
+}
+
+/* Un solo botón en el sitio de una línea: todos los de la lista miden lo mismo. */
+.opciones:not(.final) > button:only-child {
+  width: 100%;
+}
+
+.opciones.horas {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  max-width: 24rem;
+}
+
+.horas .titulo {
+  grid-column: 1 / -1;
+}
+
+.horas button {
+  padding-inline: 4px;
+  text-align: center;
+}
+
+/* Las de una respuesta anterior se quedan como lo que eran: texto. */
+.opciones:not(.final) button:disabled {
+  min-height: 0;
+  padding: 0;
+  border-color: transparent;
+  border-width: 0;
+  background: none;
+  color: inherit;
+  cursor: default;
+  font-weight: 400;
+  transform: none;
+}
+
+.opciones:not(.final):has(button:disabled) {
+  gap: 0 12px;
+  padding-block: 2px;
+}
+
+.opciones.final:has(button:disabled) {
+  display: none;
+}
+
+/* --- Lo que dice la página: espera, fallo y notas --- */
+
 .espera {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
   color: var(--tinta-suave);
 }
 
-.error {
-  border-left: 4px solid var(--fallo);
+.espera .rueda {
+  flex: none;
 }
 
-#aviso {
-  min-height: 1.5em;
-  padding-block: 4px;
-  color: var(--fallo);
+.cuenta {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fallo {
+  border: 2px solid var(--fallo);
+}
+
+.fallo button {
+  margin-block: 10px 6px;
+}
+
+.sin-respuesta {
+  display: block;
+  color: var(--bruma);
+  font-size: 0.9rem;
+}
+
+.nota {
+  flex: none;
+  align-self: center;
+  max-width: 34rem;
+  padding: 8px 16px;
+  color: var(--tinta-suave);
   font-size: 0.95rem;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* --- Escribir --- */
+
+form {
+  position: relative;
+  padding: 12px var(--margen) max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--linea);
+  background: var(--papel);
 }
 
 .fila {
   display: flex;
   gap: 8px;
+  align-items: flex-end;
 }
 
-form button {
-  min-width: 7.5rem;
+textarea {
+  max-height: 8.5rem;
+  padding-block: 9px;
+  line-height: 1.45;
+  overflow-y: auto;
+  resize: none;
+  scrollbar-color: #9db3b7 transparent;
+  scrollbar-width: thin;
 }
 
-.error button {
-  display: block;
-  margin-block: 8px;
+textarea::placeholder {
+  color: var(--tinta-suave);
+  opacity: 1;
 }
 
-/* En un móvil bajo, el resumen de la cita tiene que caber entero con su pregunta. */
-@media (max-height: 700px) and (max-width: 480px) {
+form [type="submit"] {
+  flex: none;
+  min-width: 6.5rem;
+  padding-inline: 16px;
+}
+
+#aviso:not(:empty) {
+  padding-bottom: 8px;
+  color: var(--fallo);
+  font-size: 0.95rem;
+}
+
+#bajar {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  min-height: 44px;
+  translate: -50%;
+  box-shadow: 0 4px 12px rgb(20 50 58 / 30%);
+}
+
+/* --- Borrar --- */
+
+dialog {
+  width: min(28rem, 100% - 32px);
+  margin: auto;
+  padding: 24px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--papel);
+  color: inherit;
+}
+
+dialog::backdrop {
+  background: rgb(20 50 58 / 60%);
+}
+
+dialog h2 {
+  font-size: 1.4rem;
+  line-height: 1.2;
+}
+
+dialog p {
+  margin-block: 8px 20px;
+}
+
+dialog .fila {
+  flex-wrap: wrap;
+}
+
+#borrar-ya {
+  background: var(--fallo);
+}
+
+#conservar {
+  border: 2px solid #6d878d;
+  background: none;
+  color: var(--cuadro);
+}
+
+noscript {
+  padding: 16px var(--margen);
+}
+
+@media (hover: hover) {
+  #borrar:hover {
+    background: var(--cuadro);
+  }
+
+  .opciones .principal:enabled:hover {
+    background: var(--cuadro-oscuro);
+  }
+
+  .opciones button:not(.principal):enabled:hover,
+  .codigo button:hover {
+    background: var(--suelo);
+  }
+
+  #conservar:hover {
+    background: var(--suelo);
+  }
+
+  #borrar-ya:hover {
+    background: #84190f;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Así caben el código y su botón en la misma línea. */
+  .dato:has(.codigo) {
+    grid-template-columns: 1fr;
+  }
+
+  .bot {
+    max-width: 94%;
+  }
+}
+
+/* Móvil bajo, o con el teclado abierto: lo que importa es la última pregunta y el campo. */
+@media (max-height: 700px) and (max-width: 480px), (max-height: 420px) {
   body {
     font-size: 16px;
     line-height: 1.4;
@@ -109,26 +442,45 @@ form button {
     font-size: 1.25rem;
   }
 
-  main {
-    padding-block: 8px;
-  }
-
   #mensajes {
-    padding: 8px;
+    padding-block: 8px;
   }
 
   .mensaje {
     max-width: 94%;
     padding-inline: 12px;
   }
+
+  form {
+    padding-block: 8px max(8px, env(safe-area-inset-bottom));
+  }
+
+  /* Por debajo de 16 px, iOS amplía la página al tocar el campo. */
+  textarea {
+    font-size: 16px;
+  }
+}
+
+@media (max-height: 420px) {
+  header {
+    padding-block: 4px;
+  }
+
+  .quien-es p {
+    display: none;
+  }
+
+  textarea {
+    max-height: 5rem;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   header .rueda {
-    animation: llegar-rodando 0.9s var(--asentar) both;
+    animation: llegar-rodando 0.9s var(--asentar);
   }
 
-  .mensaje {
+  .bienvenida {
     animation: asomar 0.26s var(--asentar) both;
   }
 
@@ -136,9 +488,18 @@ form button {
     animation: girar 0.9s linear infinite;
   }
 
-  .mensaje.error {
-    animation:
-      asomar 0.26s var(--asentar) both,
-      sacudir 0.32s 0.1s;
+  #bajar {
+    animation: subir 0.26s var(--asentar);
+  }
+
+  dialog[open] {
+    animation: asomar 0.22s var(--asentar);
+  }
+}
+
+@keyframes subir {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
   }
 }

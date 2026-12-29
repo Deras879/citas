@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
@@ -7,6 +8,7 @@ import { type Conversaciones, clavesDelModelo } from './conversacion.ts';
 import { crearDueno, RUTA_DUENO } from './dueno.ts';
 import type { Ficha } from './ficha.ts';
 import { ErrorHttp, escuchar, exigirJson, leerJson, responderJson, type Servidor } from './http.ts';
+import { type GrupoDeBotones, opcionesDe } from './opciones.ts';
 import { RAIZ } from './rutas.ts';
 import { crearTemas } from './temas.ts';
 
@@ -15,7 +17,24 @@ const MAXIMO_CARACTERES = 1000;
 const esquemaEntrada = z.object({
   sesion: z.string().trim().min(1).max(100),
   mensaje: z.string().trim().min(1),
+  /** El mismo en cada reintento, para que no se atienda dos veces. */
+  id: z.string().min(1).max(100).optional(),
+  /** Ya se había hablado antes: si aquí no consta, hay que decir que se ha olvidado. */
+  seguida: z.boolean().optional(),
+  /** Mensajes de esta conversación que se quedaron sin respuesta. */
+  sinRespuesta: z.array(z.string().max(100)).max(20).optional(),
 });
+
+/** Lo que recibe quien escribe. `respuesta` basta para usar el chat sin la página. */
+type Contestacion = {
+  respuesta: string;
+  /** Los botones que tiene debajo. */
+  opciones: GrupoDeBotones[];
+  /** El programa se ha reiniciado y no queda nada de lo hablado. */
+  olvidada?: true;
+  /** Lo que sí se contestó a mensajes que parecían perdidos. */
+  atrasadas?: { id: string; respuesta: string }[];
+};
 
 const esquemaBot = z.object({ respuesta: z.string().min(1) });
 
@@ -41,19 +60,24 @@ export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
   const archivos = archivosWeb(ficha);
   const dueno = crearDueno({ ficha, agenda, clave: claveDueno });
 
-  async function conversar(datos: unknown): Promise<string> {
-    const entrada = esquemaEntrada.safeParse(datos);
-    if (!entrada.success) {
-      throw new ErrorHttp(400, 'Hacen falta "sesion" y "mensaje", los dos con texto.');
-    }
-    const { sesion, mensaje } = entrada.data;
-    if (mensaje.length > MAXIMO_CARACTERES) {
-      throw new ErrorHttp(
-        400,
-        `El mensaje es demasiado largo. ${usted ? 'Resúmalo' : 'Resúmelo'} en menos de ${MAXIMO_CARACTERES} caracteres.`,
-      );
-    }
+  /** Mensajes a los que se está contestando ahora mismo, por conversación e `id`. */
+  const enCurso = new Map<string, Promise<string>>();
 
+  /** Pasa el mensaje por el flujo. El mismo mensaje, pedido dos veces, solo pasa una. */
+  function preguntar(sesion: string, mensaje: string, id: string): Promise<string> {
+    const cual = JSON.stringify([sesion, id]);
+    const yaPedido = enCurso.get(cual);
+    if (yaPedido) return yaPedido;
+    const nuevo = alFlujo(sesion, mensaje, id).finally(() => enCurso.delete(cual));
+    enCurso.set(cual, nuevo);
+    return nuevo;
+  }
+
+  async function alFlujo(sesion: string, mensaje: string, id: string): Promise<string> {
+    const ya = conversaciones.contestado(sesion, id);
+    if (ya !== undefined) return ya;
+    const contexto = conversaciones.contexto(sesion, mensaje);
+    conversaciones.retomarMensaje(sesion, id);
     try {
       const respuesta = await fetch(webhook, {
         method: 'POST',
@@ -61,20 +85,51 @@ export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
         body: JSON.stringify({
           sesion,
           mensaje,
+          id,
           negocio: `${ficha.nombre}, ${ficha.actividad}`,
           soloPara: ficha.soloPara,
           servicios: ficha.servicios.map(({ id, nombre }) => ({ id, nombre })),
           claves: clavesDelModelo(ficha),
-          ...conversaciones.contexto(sesion, mensaje),
+          ...contexto,
         }),
         signal: AbortSignal.timeout(esperaMs),
       });
       if (!respuesta.ok) throw new Error(`n8n contestó ${respuesta.status}`);
       return esquemaBot.parse(await respuesta.json()).respuesta;
     } catch (error) {
+      // Puede haberse atendido y haberse perdido solo la vuelta: entonces no ha fallado nada.
+      const hecha = conversaciones.contestado(sesion, id);
+      if (hecha !== undefined) return hecha;
+      conversaciones.abandonar(sesion, id);
       console.error(`Un mensaje se quedó sin respuesta: ${(error as Error).message}`);
       throw new ErrorHttp(503, noDisponible);
     }
+  }
+
+  async function conversar(datos: unknown): Promise<Contestacion> {
+    const entrada = esquemaEntrada.safeParse(datos);
+    if (!entrada.success) {
+      throw new ErrorHttp(400, 'Hacen falta "sesion" y "mensaje", los dos con texto.');
+    }
+    const { sesion, mensaje, id = randomUUID(), seguida, sinRespuesta = [] } = entrada.data;
+    if (mensaje.length > MAXIMO_CARACTERES) {
+      throw new ErrorHttp(
+        400,
+        `El mensaje es demasiado largo. ${usted ? 'Resúmalo' : 'Resúmelo'} en menos de ${MAXIMO_CARACTERES} caracteres.`,
+      );
+    }
+    const olvidada = Boolean(seguida) && !conversaciones.recuerda(sesion);
+    const respuesta = await preguntar(sesion, mensaje, id);
+    const atrasadas = sinRespuesta.flatMap((suya) => {
+      const suRespuesta = conversaciones.contestado(sesion, suya);
+      return suRespuesta === undefined ? [] : [{ id: suya, respuesta: suRespuesta }];
+    });
+    return {
+      respuesta,
+      opciones: opcionesDe(respuesta, ficha),
+      ...(olvidada && { olvidada }),
+      ...(atrasadas.length && { atrasadas }),
+    };
   }
 
   async function atender(peticion: IncomingMessage, respuesta: ServerResponse): Promise<void> {
@@ -97,7 +152,7 @@ export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
     if (ruta !== '/api/chat') throw new ErrorHttp(404, 'Aquí no hay nada.');
     if (peticion.method !== 'POST') throw new ErrorHttp(405, 'El chat solo admite POST.');
     exigirJson(peticion);
-    responderJson(respuesta, 200, { respuesta: await conversar(await leerJson(peticion)) });
+    responderJson(respuesta, 200, await conversar(await leerJson(peticion)));
   }
 
   const servidor = createServer((peticion, respuesta) => {
@@ -131,6 +186,8 @@ const ARCHIVOS: Record<string, string> = {
       'taller.css',
       'chat.css',
       'chat.js',
+      'burbujas.js',
+      'memoria.js',
       'dueno.css',
       'dueno.js',
       'fechas.js',
@@ -145,7 +202,15 @@ const ARCHIVOS: Record<string, string> = {
 
 function archivosWeb(ficha: Ficha): Map<string, { tipo: string; contenido: Buffer }> {
   const saludo = crearTemas(ficha).find((tema) => tema.clave === 'saludo')?.texto ?? '';
-  const valores: Record<string, string> = { negocio: ficha.nombre, saludo };
+  const { telefono, correo } = ficha.contacto;
+  const valores: Record<string, string> = {
+    negocio: ficha.nombre,
+    saludo,
+    telefono,
+    correo,
+    trato: ficha.tono.tratamiento,
+    maximo: `${MAXIMO_CARACTERES}`,
+  };
   return new Map(
     Object.entries(ARCHIVOS).map(([direccion, nombre]) => {
       const extension = nombre.split('.').at(-1) ?? '';

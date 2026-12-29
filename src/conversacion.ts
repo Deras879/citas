@@ -53,6 +53,8 @@ import { ACCIONES, crearTemas, formatoFecha, formatoPrecio, textoAbre } from './
 /** Mensajes anteriores que se le enseñan al modelo, y conversaciones que se recuerdan a la vez. */
 const MENSAJES_RECORDADOS = 4;
 const CONVERSACIONES_RECORDADAS = 500;
+/** Respuestas que se guardan de cada conversación, por si el mensaje se reintenta. */
+const RESPUESTAS_RECORDADAS = 20;
 /** Horas que se enseñan de un día, y días que se proponen cuando no se ha pedido ninguno. */
 const HORAS_A_LA_VISTA = 8;
 const DIAS_PROPUESTOS = 3;
@@ -73,6 +75,8 @@ export type Entendido = z.infer<typeof esquemaEntendido>;
 export const esquemaTurno = z.object({
   sesion: z.string().min(1).max(100),
   mensaje: z.string().min(1).max(1000),
+  /** El mismo en cada reintento de un mensaje: así no se atiende dos veces. */
+  id: z.string().min(1).max(100).optional(),
   /** El turno para el que se entendió el mensaje, tal como lo dio `contexto`. */
   vez: z.number(),
   entendido: esquemaEntendido,
@@ -162,6 +166,10 @@ type Sesion = {
   porReservar: string[];
   /** Otras citas que pidió con esta a medias: se siguen al terminarla. */
   enEspera: { mensaje: string; entendido: Entendido }[];
+  /** Lo que se contestó a cada mensaje, por su `id`. */
+  contestados: Map<string, string>;
+  /** Mensajes por los que ya se ha dicho que no hubo respuesta: si llegan tarde, no se atienden. */
+  abandonados: Set<string>;
 };
 
 /** Pide cita con todas las letras, por si el modelo no lo ve. */
@@ -221,6 +229,9 @@ const SE_ASEGURA =
 /** Una pregunta que sí pide cambiar de servicio: «¿puede ser una puesta a punto?». */
 const PIDE_CAMBIARLO =
   /\b(?:mejor|(?:puede|podria|pueden) ser|cambi\p{L}*|en vez|quiero|pon\p{L}*)\b/u;
+/** «Otra hora», «mejor otro día»: ni esa ni ninguna en concreto, pero sigue queriéndola. */
+const OTRO_MOMENTO =
+  /^(?:(?:no|mejor|prefiero|quiero|dame|dime|pues|a|en|y|que horas hay)[ ,.]+)*(?:otr[oa]s? (hora|dia)s?|cambia(?:r|me)? (?:la (hora)|el (dia)))[ .!]*$/;
 /** «Cambia la hora», y no «solo quería mirar la hora». */
 const CAMBIA_LA_HORA =
   /\b(?:de|otra) hora\b|\b(?:cambi|modific|corrig|equivoc|mov|muev)\p{L}*\b.{0,15}\bhora\b/u;
@@ -318,6 +329,8 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       porReservar: [],
       enEspera: [],
       anteriores: [],
+      contestados: new Map(),
+      abandonados: new Set(),
     };
     // Se quita y se vuelve a poner para que la primera del mapa sea la más olvidada.
     sesiones.delete(clave);
@@ -373,7 +386,45 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     return { vez, situacion, historial, paraElModelo };
   }
 
-  function turno({ sesion: clave, mensaje, vez, ...dado }: z.infer<typeof esquemaTurno>): string {
+  /** Lo que ya se contestó a ese mensaje, si se atendió. */
+  const contestado = (clave: string, id: string) => sesiones.get(clave)?.contestados.get(id);
+  /** Si queda algo de esa conversación, que se olvida al reiniciar. */
+  const recuerda = (clave: string) => (sesiones.get(clave)?.vez ?? 0) > 0;
+  /**
+   * Se le va a decir al cliente que no ha habido respuesta. Desde aquí, un «sí» que siga en camino
+   * ya no reserva a sus espaldas, salvo que lo reintente.
+   */
+  function abandonar(clave: string, id: string): void {
+    sesiones.get(clave)?.abandonados.add(id);
+  }
+  function retomarMensaje(clave: string, id: string): void {
+    sesiones.get(clave)?.abandonados.delete(id);
+  }
+
+  /** Atiende un mensaje una sola vez: si vuelve a llegar, se repite la misma respuesta. */
+  function turno(datos: z.infer<typeof esquemaTurno>): string {
+    const { sesion: clave, id } = datos;
+    if (!id) return atenderTurno(datos);
+    const ya = contestado(clave, id);
+    if (ya !== undefined) return ya;
+    const { contestados, abandonados } = sesionDe(clave);
+    if (abandonados.has(id)) {
+      throw new Rechazo('mensaje_abandonado', 'Ese mensaje ya se dio por perdido.');
+    }
+    const respuesta = atenderTurno(datos);
+    contestados.set(id, respuesta);
+    for (const viejo of [...contestados.keys()].slice(0, -RESPUESTAS_RECORDADAS)) {
+      contestados.delete(viejo);
+    }
+    return respuesta;
+  }
+
+  function atenderTurno({
+    sesion: clave,
+    mensaje,
+    vez,
+    ...dado
+  }: z.infer<typeof esquemaTurno>): string {
     const sesion = sesionDe(clave);
     const entendido = corregirAveria(sesion, mensaje, dado.entendido);
     const leidos = leerCodigos(mensaje, esperaCodigo(sesion));
@@ -449,8 +500,12 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     const pideOtraCosa =
       traeCodigo ||
       deLaFicha ||
+      (Boolean(borrador ?? gestion) && OTRO_MOMENTO.test(texto)) ||
       (queHacer(texto) !== undefined && !cuentaUnaAveria(texto)) ||
       [RESERVA, QUIERE_HUECO, QUIERE_UNA].some((patron) => patron.test(texto));
+    // «No, déjalo» habla de la cita: ni se queja ni pide que le atienda nadie, aunque el modelo lo
+    // crea.
+    const loDeja = Boolean(borrador ?? gestion) && (LO_DEJA.test(texto) || COMO_ESTABA.test(texto));
     // Solo si se presenta: «me atendió Miguel» no es quien escribe.
     const sePresenta =
       /\b(?:soy|me llamo|nombre)\b/.test(texto) || sesion.aviso.curso?.espera === 'contacto';
@@ -475,7 +530,11 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       alDia,
       mensaje,
       limpio,
-      claves: new Set(entendido.peticiones.map((una) => una.clave)),
+      claves: new Set(
+        entendido.peticiones
+          .map((una) => una.clave)
+          .filter((clave) => !loDeja || (clave !== 'persona' && clave !== 'queja')),
+      ),
       nombre,
       pideOtraCosa,
       traeCodigo,
@@ -827,6 +886,16 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       pregunta,
     });
     const daHora = Boolean(leido.horas.length || leido.rango || leido.elige);
+    // «Otra hora», ante «¿La muevo?»: se vuelve a preguntar ese dato sin perder el otro.
+    const [, ...cualPide] = OTRO_MOMENTO.exec(normalizar(mensaje)) ?? [];
+    if (gestion.espera === 'si' && cualPide.includes('hora')) {
+      quitarHora(destino);
+      return [''];
+    }
+    if (gestion.espera === 'si' && cualPide.includes('dia')) {
+      gestion.destino = destinoVacio({ codigo: destino.moviendo?.codigo ?? '', cita: actual });
+      return [''];
+    }
     // «A las 12», sin más, es el mismo día; «el viernes», sin más, a la misma hora.
     if (leido.relativa && daHora && !leido.fechas.length && !destino.fecha) {
       // «Una hora más tarde», aunque se le acaben de proponer otros días, es desde la que tiene.
@@ -1421,7 +1490,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     // Un «no» al resumen puede ser solo que algo está mal: se pregunta antes de tirarlo todo.
     const soloNo = sesion.espera === 'si' && /^(?:pues )?no[.!]*$/.test(texto);
     // El modelo lo marca también en «no quiero X, quiero Y» y en alguna pregunta.
-    const traeOtraCosa = daDatos || cambiaAlgo || pideCita || pregunta;
+    const traeOtraCosa = daDatos || cambiaAlgo || pideCita || pregunta || OTRO_MOMENTO.test(texto);
     if (borrador && claves.has('dejarlo') && !traeOtraCosa && !soloNo) return dejar(sesion);
 
     const partes: string[] = [];
@@ -2689,7 +2758,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     ],
   });
 
-  return { contexto, turno };
+  return { contexto, turno, contestado, recuerda, abandonar, retomarMensaje };
 }
 
 /** Claves entre las que elige el modelo, con cuándo toca cada una. */

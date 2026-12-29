@@ -114,11 +114,11 @@ test('lo que se hace por el chat aparece en la página del dueño sin recargar',
     await verEn(dueno.pagina, '#cuando', 'No hay más citas');
     await dueno.pagina.evaluate(() => Object.assign(globalThis, { sinRecargar: true }));
 
-    let respuestas = 1;
+    let respuestas = 0;
     const decir = async (mensaje: string) => {
       await cliente.pagina.fill('#texto', mensaje);
       await cliente.pagina.press('#texto', 'Enter');
-      const burbuja = cliente.pagina.locator('.bot:not(.espera)').nth(respuestas++);
+      const burbuja = cliente.pagina.locator('.bot div.texto').nth(respuestas++);
       await burbuja.waitFor({ timeout: 20_000 });
       return (await burbuja.textContent()) ?? '';
     };
