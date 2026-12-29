@@ -40,7 +40,7 @@ Todo lo que el bot sabe del negocio está en [ficha.json](ficha.json). Para pone
 - `soloPara` dice a qué se aplican los servicios. Sale siempre junto a los precios, para que nadie entienda que valen para otra cosa.
 - `horario` lleva los siete días. Cada uno es una lista de tramos con `abre` y `cierra`; un día sin tramos (`[]`) está cerrado.
 - `diasCerrados` son fechas sueltas, como `2027-01-06`. Las que ya han pasado no se enseñan.
-- `servicios` lleva el precio como número (`64.5`) y la duración en minutos. El `id` no se repite.
+- `servicios` lleva el precio como número (`64.5`) y la duración en minutos. El `id` no se repite. `tambien` es opcional: otras palabras con las que se pide ese servicio y que no están en su nombre, como `["teñir"]` para un tinte.
 - `tono.tratamiento` es `tú` o `usted`.
 
 Si algo está mal, no arranca y dice qué campo hay que corregir:
@@ -61,7 +61,7 @@ navegador -> servidor (src/servidor.ts) -> n8n (n8n/bot.json) -> modelo (Ollama)
 ```
 
 1. El flujo pasa el mensaje al modelo, que solo lo clasifica: qué pide (una lista cerrada de claves), qué servicio quiere y qué nombre da.
-2. `src/lectura.ts` saca del mensaje los días, las horas, el teléfono y el «sí», sin el modelo.
+2. `src/lectura.ts` saca del mensaje los días, las horas, el teléfono y el «sí», sin el modelo. Antes, `src/reescribir.ts` deja escrito de una sola forma lo que se dice de muchas («el veinte de feb», «10 y 30»). `src/elegir.ts` decide qué se quiere y qué se rechaza cuando se nombran varias cosas, y `src/nombres.ts` lee los nombres.
 3. `src/conversacion.ts` decide qué falta, mira las horas libres en la agenda y escribe la respuesta. Los precios y horarios salen de la ficha (`src/temas.ts`).
 
 El modelo nunca escribe al cliente. Para que haya cita, el bot tiene que haber enseñado servicio, día, hora, nombre y teléfono, y el cliente contestar un «sí» sin nada más. «Sí, pero a las 11» cambia la hora y vuelve a preguntar. El «Cita reservada» se escribe con lo que devuelve la agenda al guardarla.
@@ -72,8 +72,12 @@ Con las fechas dudosas el bot dice cuál ha entendido:
 - «Mejor el martes», con la cita ya en marzo, es el martes de esa misma semana.
 - «Un lunes de marzo» propone los lunes de marzo. «El tercer jueves», sin decir el mes, no se adivina: pregunta la fecha.
 - «El martes no puedo» quita los martes de lo que propone hasta que el cliente pida uno. «El martes a las 10 no puedo» quita solo esa hora.
+- «El miércoles me va mejor que el jueves» y «no es el jueves, es el miércoles» se quedan con el miércoles. «El miércoles, y si no el jueves» prueba primero el miércoles.
+- «Más tarde», «una hora antes» o «al día siguiente» se cuentan desde la cita que se está pidiendo.
 - «A las 5» es la hora que caiga dentro del horario. Si valen las dos, pregunta.
 - Si el día y el número no cuadran («martes 10 de febrero», cuando es miércoles), lo dice y no elige.
+
+Preguntar por las citas o los datos de otra persona se contesta con que no se puede, y no cambia nada de la propia. Una duda junto al «sí» («sí, ¿tenéis parking?») se contesta, aunque sea para decir que no consta, y no reserva.
 
 Cada cita es para un solo servicio. Si se piden dos, el bot lo dice, reserva el primero y después recuerda el que falta.
 

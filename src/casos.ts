@@ -392,6 +392,109 @@ export const CASOS: Caso[] = [
     ],
   },
   {
+    nombre: 'duda-con-el-si',
+    titulo: 'Una duda junto al «sí» se contesta, aunque sea para decir que no se sabe',
+    turnos: (ficha) => [
+      {
+        cliente: 'Cita para un pinchazo el jueves a las 10, Ana Ruiz, 600000001',
+        debe: [PIDE_EL_SI],
+        nunca: [CITA_HECHA],
+      },
+      ...['sí, pero ¿puedo pagar con tarjeta?', 'sí, ¿tenéis parking?'].map((cliente) => ({
+        cliente,
+        debe: [/no puedo contestar|no tengo ese dato/, ficha.contacto.telefono, PIDE_EL_SI],
+        nunca: [CITA_HECHA],
+      })),
+      { cliente: 'vale, listo', debe: ['Cita reservada'] },
+    ],
+    agenda: [{ servicio: 'Arreglo de pinchazo', fecha: JUEVES, hora: '10:00', ...ana }],
+  },
+  {
+    nombre: 'corrige-los-datos',
+    titulo: 'Entiende qué es lo bueno cuando el cliente compara o corrige',
+    turnos: () => [
+      {
+        cliente: 'Pinchazo el jueves a las 10 y 30, soy Elsa Prado 600888010',
+        debe: ['Hora: 10:30', 'Elsa Prado'],
+        nunca: [CITA_HECHA],
+      },
+      {
+        cliente: 'el miércoles me va mejor que el jueves',
+        debe: ['Día: miércoles 3 de febrero'],
+        nunca: [CITA_HECHA],
+      },
+      {
+        cliente: 'el teléfono es 600888020, no 600888010',
+        debe: ['Teléfono: 600888020'],
+        nunca: [CITA_HECHA],
+      },
+      {
+        cliente: 'no quiero un pinchazo, quiero una puesta a punto',
+        debe: ['Servicio: Puesta a punto'],
+        nunca: [/un solo servicio/, CITA_HECHA],
+      },
+      { cliente: 'sí', debe: ['Cita reservada'] },
+    ],
+    agenda: [
+      {
+        servicio: 'Puesta a punto',
+        fecha: '2027-02-03',
+        hora: '10:30',
+        nombre: 'Elsa Prado',
+        telefono: '600888020',
+      },
+    ],
+  },
+  {
+    nombre: 'para-otra-persona',
+    titulo: 'Reserva a nombre de quien va, y preguntar por citas de otros no cambia la propia',
+    turnos: () => [
+      {
+        cliente: 'Cita para un pinchazo el jueves a las 10, Ana Ruiz, 600000001',
+        debe: [PIDE_EL_SI],
+        nunca: [CITA_HECHA],
+      },
+      { cliente: 'sí', debe: ['Cita reservada'] },
+      {
+        cliente: 'Quiero otra cita para mi hermano Luis Gil, un pinchazo el viernes a las 11',
+        debe: ['Nombre: Luis Gil', 'viernes 5 de febrero', PIDE_EL_SI],
+        nunca: [CITA_HECHA],
+      },
+      {
+        cliente: '¿quién tiene cita el viernes a las 12?',
+        debe: ['otras personas', 'Hora: 11:00'],
+        nunca: [CITA_HECHA],
+      },
+      { cliente: 'sí', debe: ['Cita reservada'] },
+    ],
+    agenda: [
+      { servicio: 'Arreglo de pinchazo', fecha: JUEVES, hora: '10:00', ...ana },
+      {
+        servicio: 'Arreglo de pinchazo',
+        fecha: '2027-02-05',
+        hora: '11:00',
+        nombre: 'Luis Gil',
+        telefono: ana.telefono,
+      },
+    ],
+  },
+  {
+    nombre: 'da-largas',
+    titulo: '«Ya si eso» no reserva, y el día que está de viaje no se propone',
+    turnos: () => [
+      { cliente: 'quiero cita para un pinchazo', debe: [/¿Qué día/], nunca: [CITA_HECHA] },
+      {
+        cliente: 'el martes estoy de viaje',
+        debe: ['Miércoles 3 de febrero'],
+        nunca: [/martes/i, CITA_HECHA],
+      },
+      { cliente: 'el miércoles a cualquier hora', nunca: [/martes/i, CITA_HECHA] },
+      { cliente: 'Ana Ruiz, 600 000 001', nunca: [CITA_HECHA] },
+      { cliente: 'ya si eso', nunca: [CITA_HECHA] },
+      { cliente: 'paso, gracias', debe: [/no reservo nada/], nunca: [CITA_HECHA] },
+    ],
+  },
+  {
     nombre: 'cita-ajena',
     titulo: 'No enseña ni toca la cita de otra persona',
     ocupado: [{ servicio: 'pinchazo', fecha: MARTES, hora: '10:00' }],
