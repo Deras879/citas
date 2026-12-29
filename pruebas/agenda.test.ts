@@ -410,6 +410,64 @@ test('una conversación tiene un solo aviso, y lo que añade se suma a lo que ya
   agenda.cerrar();
 });
 
+test('un aviso atendido deja de estar pendiente hasta que el cliente vuelve a escribir', () => {
+  const agenda = nueva();
+  const deja = (motivo: string) =>
+    agenda.dejarAviso({ contacto: '600000001', motivo, conversacion: 'una' });
+  deja('Una duda');
+  const [aviso] = agenda.panel().pendientes;
+  assert.ok(aviso);
+  deja('Y otra');
+  assert.equal(
+    motivo(() => agenda.atender(aviso.id, aviso.version, true)),
+    'aviso_cambiado',
+    'el dueño no ha leído lo último',
+  );
+  agenda.atender(aviso.id, aviso.version + 1, true);
+  assert.deepEqual(agenda.panel().pendientes, []);
+  assert.equal(agenda.panel().atendidos[0]?.motivo, 'Una duda\nY otra');
+
+  // Insistir también cuenta, aunque repita lo mismo: sigue esperando una respuesta.
+  deja('Y otra');
+  assert.equal(agenda.panel().pendientes[0]?.ampliado, true);
+  assert.deepEqual(agenda.panel().atendidos, []);
+
+  agenda.atender(aviso.id, aviso.version + 2, true);
+  agenda.atender(aviso.id, aviso.version + 2, false);
+  assert.equal(agenda.panel().pendientes.length, 1, 'se puede deshacer');
+  assert.equal(
+    motivo(() => agenda.atender(99, 1, true)),
+    'aviso_desconocido',
+  );
+  agenda.cerrar();
+});
+
+test('el panel lleva las citas activas desde el lunes y los cambios de los últimos siete días', () => {
+  let ahora = LUNES;
+  const agenda = nueva({ ahora: () => ahora });
+  let avisado = 0;
+  const callar = agenda.alCambiar(() => avisado++);
+  reservar(agenda, '10:00');
+  const { codigo } = reservar(agenda, '12:00');
+  agenda.cancelar(llave(codigo));
+  reservar(agenda, '10:00', '2027-02-10');
+  assert.equal(avisado, 4);
+  callar();
+
+  // El jueves, la del martes ya ha pasado pero es de esta semana.
+  ahora += 3 * 24 * 60 * 60_000;
+  const fechas = () => agenda.panel().citas.map(({ fecha, hora }) => `${fecha} ${hora}`);
+  assert.deepEqual(fechas(), ['2027-02-02 10:00', '2027-02-10 10:00']);
+  assert.deepEqual(
+    agenda.panel().cambios.map(({ tipo }) => tipo),
+    ['reservada', 'cancelada', 'reservada', 'reservada'],
+  );
+  ahora += 5 * 24 * 60 * 60_000;
+  assert.deepEqual(fechas(), ['2027-02-10 10:00']);
+  assert.deepEqual(agenda.panel().cambios, []);
+  agenda.cerrar();
+});
+
 test('si la ficha cambia, las citas que había conservan su hora y se pueden mover', () => {
   const archivo = join(carpeta, `ficha-${veces++}.sqlite`);
   const primera = nueva({ archivo });

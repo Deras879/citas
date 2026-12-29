@@ -12,7 +12,9 @@ export type Motivo =
   | 'codigo_incorrecto'
   | 'demasiados_intentos'
   | 'cita_cancelada'
-  | 'cita_pasada';
+  | 'cita_pasada'
+  | 'aviso_desconocido'
+  | 'aviso_cambiado';
 
 /** Un «no» de la agenda. El mensaje se puede enseñar tal cual a quien pide la cita. */
 export class Rechazo extends Error {

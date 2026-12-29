@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { z } from 'zod';
+import type { Agenda } from './agenda.ts';
 import { type Conversaciones, clavesDelModelo } from './conversacion.ts';
+import { crearDueno, RUTA_DUENO } from './dueno.ts';
 import type { Ficha } from './ficha.ts';
-import { ErrorHttp, escuchar, leerJson, responderJson, type Servidor } from './http.ts';
+import { ErrorHttp, escuchar, exigirJson, leerJson, responderJson, type Servidor } from './http.ts';
 import { RAIZ } from './rutas.ts';
 import { crearTemas } from './temas.ts';
 
@@ -19,6 +21,9 @@ const esquemaBot = z.object({ respuesta: z.string().min(1) });
 
 type Opciones = {
   ficha: Ficha;
+  agenda: Agenda;
+  /** Con la que se entra en la página del dueño. */
+  claveDueno: string;
   /** Guarda lo que se ha dicho en cada conversación. */
   conversaciones: Conversaciones;
   /** Dirección del flujo de n8n. */
@@ -30,10 +35,11 @@ type Opciones = {
 };
 
 export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
-  const { ficha, conversaciones, webhook, esperaMs, puerto = 0 } = opciones;
+  const { ficha, agenda, claveDueno, conversaciones, webhook, esperaMs, puerto = 0 } = opciones;
   const usted = ficha.tono.tratamiento === 'usted';
   const noDisponible = `Ahora mismo no puedo contestar. ${usted ? 'Pruebe' : 'Prueba'} otra vez dentro de un minuto o ${usted ? 'llame' : 'llama'} al ${ficha.contacto.telefono}.`;
   const archivos = archivosWeb(ficha);
+  const dueno = crearDueno({ ficha, agenda, clave: claveDueno });
 
   async function conversar(datos: unknown): Promise<string> {
     const entrada = esquemaEntrada.safeParse(datos);
@@ -87,12 +93,10 @@ export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
       respuesta.end(archivo.contenido);
       return;
     }
+    if (ruta.startsWith(RUTA_DUENO)) return dueno.atender(peticion, respuesta, ruta);
     if (ruta !== '/api/chat') throw new ErrorHttp(404, 'Aquí no hay nada.');
     if (peticion.method !== 'POST') throw new ErrorHttp(405, 'El chat solo admite POST.');
-    // Exigir JSON impide que otra web abierta en el navegador escriba aquí sin permiso.
-    if (!/^application[/]json\b/i.test(peticion.headers['content-type'] ?? '')) {
-      throw new ErrorHttp(415, 'El mensaje se envía como application/json.');
-    }
+    exigirJson(peticion);
     responderJson(respuesta, 200, { respuesta: await conversar(await leerJson(peticion)) });
   }
 
@@ -107,22 +111,54 @@ export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
     });
   });
 
+  servidor.once('close', dueno.cerrar);
   return escuchar(servidor, puerto);
 }
 
-function archivosWeb(ficha: Ficha): Map<string, { tipo: string; contenido: string }> {
-  const leer = (nombre: string) => readFileSync(join(RAIZ, 'web', nombre), 'utf8');
+const TIPOS: Record<string, string> = {
+  html: 'text/html; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  svg: 'image/svg+xml',
+  woff2: 'font/woff2',
+};
+/** Dirección de cada archivo de `web/` que se puede pedir. Lo demás no se sirve. */
+const ARCHIVOS: Record<string, string> = {
+  '/': 'index.html',
+  '/dueno': 'dueno.html',
+  ...Object.fromEntries(
+    [
+      'taller.css',
+      'chat.css',
+      'chat.js',
+      'dueno.css',
+      'dueno.js',
+      'fechas.js',
+      'listas.js',
+      'reloj.js',
+      'rueda.svg',
+      'letra/barlow-400.woff2',
+      'letra/barlow-600.woff2',
+    ].map((nombre) => [`/${nombre}`, nombre]),
+  ),
+};
+
+function archivosWeb(ficha: Ficha): Map<string, { tipo: string; contenido: Buffer }> {
   const saludo = crearTemas(ficha).find((tema) => tema.clave === 'saludo')?.texto ?? '';
   const valores: Record<string, string> = { negocio: ficha.nombre, saludo };
-  const pagina = leer('index.html').replace(/\{\{(\w+)\}\}/g, (_, clave) =>
-    escaparHtml(valores[clave] ?? ''),
+  return new Map(
+    Object.entries(ARCHIVOS).map(([direccion, nombre]) => {
+      const extension = nombre.split('.').at(-1) ?? '';
+      let contenido = readFileSync(join(RAIZ, 'web', nombre));
+      if (extension === 'html') {
+        const pagina = contenido
+          .toString('utf8')
+          .replace(/\{\{(\w+)\}\}/g, (_, clave) => escaparHtml(valores[clave] ?? ''));
+        contenido = Buffer.from(pagina);
+      }
+      return [direccion, { tipo: TIPOS[extension] ?? 'application/octet-stream', contenido }];
+    }),
   );
-  return new Map([
-    ['/', { tipo: 'text/html; charset=utf-8', contenido: pagina }],
-    ['/chat.css', { tipo: 'text/css; charset=utf-8', contenido: leer('chat.css') }],
-    ['/chat.js', { tipo: 'text/javascript; charset=utf-8', contenido: leer('chat.js') }],
-    ['/rueda.svg', { tipo: 'image/svg+xml', contenido: leer('rueda.svg') }],
-  ]);
 }
 
 function escaparHtml(texto: string): string {

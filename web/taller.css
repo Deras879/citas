@@ -1,0 +1,157 @@
+/* La identidad del taller: DESIGN.md dice por qué es así. La usan el chat y la página del dueño. */
+@font-face {
+  font-family: Barlow;
+  font-weight: 400;
+  src: url("/letra/barlow-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: Barlow;
+  font-weight: 600;
+  src: url("/letra/barlow-600.woff2") format("woff2");
+}
+
+:root {
+  --tinta: #14323a;
+  --tinta-suave: #4d666c;
+  --papel: #ffffff;
+  --suelo: #e4edee;
+  --cuadro: #0b6272;
+  --cuadro-oscuro: #084c59;
+  --reflectante: #f2b600;
+  /* Texto secundario sobre petróleo. */
+  --bruma: #bcd5da;
+  --linea: #cbd9dc;
+  --fallo: #a3271b;
+  --asentar: cubic-bezier(0.16, 1, 0.3, 1);
+  color: var(--tinta);
+  background: var(--papel);
+  font:
+    18px / 1.45 Barlow,
+    system-ui,
+    sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+label {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding-inline: 16px;
+  border: 2px solid #6d878d;
+  border-radius: 8px;
+  background: var(--papel);
+  color: inherit;
+  font: inherit;
+  transition: border-color 0.15s;
+}
+
+input:focus {
+  border-color: var(--cuadro);
+}
+
+button {
+  min-height: 48px;
+  padding-inline: 24px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--cuadro);
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  touch-action: manipulation;
+  transition:
+    background-color 0.15s,
+    transform 0.16s var(--asentar);
+}
+
+button:active {
+  transform: scale(0.97);
+}
+
+button[aria-busy="true"] {
+  background: var(--tinta-suave);
+  cursor: progress;
+}
+
+:focus-visible {
+  outline: 3px solid var(--reflectante);
+  outline-offset: 2px;
+  /* El amarillo solo no se distingue sobre blanco. */
+  box-shadow: 0 0 0 2px var(--tinta);
+}
+
+.mensaje {
+  max-width: min(85%, 34rem);
+  padding: 8px 16px;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.bot {
+  align-self: flex-start;
+  border-bottom-left-radius: 4px;
+  background: var(--papel);
+  transform-origin: left bottom;
+}
+
+.cliente {
+  align-self: flex-end;
+  border-bottom-right-radius: 4px;
+  background: var(--cuadro);
+  color: #fff;
+  transform-origin: right bottom;
+}
+
+@media (hover: hover) {
+  button:not([aria-busy="true"]):hover {
+    background: var(--cuadro-oscuro);
+  }
+}
+
+[hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: lo oculto lo está aunque lleve otro display. */
+  display: none !important;
+}
+
+@keyframes asomar {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+}
+
+@keyframes girar {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@keyframes llegar-rodando {
+  from {
+    opacity: 0;
+    transform: translateX(-64px) rotate(-1turn);
+  }
+}
+
+@keyframes sacudir {
+  25%,
+  75% {
+    translate: -6px;
+  }
+  50% {
+    translate: 6px;
+  }
+}

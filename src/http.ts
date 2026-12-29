@@ -29,6 +29,12 @@ export async function leerJson(peticion: IncomingMessage): Promise<unknown> {
   }
 }
 
+/** Exigir JSON impide que otra web abierta en el navegador escriba aquí sin permiso. */
+export function exigirJson(peticion: IncomingMessage): void {
+  if (/^application[/]json\b/i.test(peticion.headers['content-type'] ?? '')) return;
+  throw new ErrorHttp(415, 'El mensaje se envía como application/json.');
+}
+
 export function responderJson(respuesta: ServerResponse, estado: number, datos: object): void {
   if (respuesta.headersSent || respuesta.destroyed) return;
   respuesta.writeHead(estado, {
