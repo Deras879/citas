@@ -61,7 +61,7 @@ navegador -> servidor (src/servidor.ts) -> n8n (n8n/bot.json) -> modelo (Ollama)
 ```
 
 1. El flujo pasa el mensaje al modelo, que solo lo clasifica: qué pide (una lista cerrada de claves), qué servicio quiere y qué nombre da.
-2. `src/lectura.ts` saca del mensaje los días, las horas, el teléfono y el «sí», sin el modelo. Antes, `src/reescribir.ts` deja escrito de una sola forma lo que se dice de muchas («el veinte de feb», «10 y 30»). `src/elegir.ts` decide qué se quiere y qué se rechaza cuando se nombran varias cosas, y `src/nombres.ts` lee los nombres.
+2. `src/lectura.ts` saca del mensaje los días, las horas, el teléfono y el «sí», sin el modelo. Antes, `src/reescribir.ts` deja escrito de una sola forma lo que se dice de muchas («el veinte de feb», «10 y 30»). `src/elegir.ts` decide qué se quiere y qué se rechaza cuando se nombran varias cosas, y `src/nombres.ts` lee los nombres y los aparta, para que «Paz Cadena» no pida un cambio de cadena.
 3. `src/conversacion.ts` decide qué falta, mira las horas libres en la agenda y escribe la respuesta. Los precios y horarios salen de la ficha (`src/temas.ts`).
 
 El modelo nunca escribe al cliente. Para que haya cita, el bot tiene que haber enseñado servicio, día, hora, nombre y teléfono, y el cliente contestar un «sí» sin nada más. «Sí, pero a las 11» cambia la hora y vuelve a preguntar. El «Cita reservada» se escribe con lo que devuelve la agenda al guardarla.

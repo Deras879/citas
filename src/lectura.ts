@@ -13,7 +13,7 @@ import {
 } from './elegir.ts';
 import { DIAS } from './ficha.ts';
 import { aHora, aMinutos } from './horas.ts';
-import { MES, MESES, reescribir } from './reescribir.ts';
+import { EPOCAS, MES, MESES, reescribir } from './reescribir.ts';
 
 /**
  * Saca de un mensaje lo que no se le puede confiar al modelo: días, horas, teléfonos y el «sí».
@@ -43,6 +43,8 @@ export type Lectura = {
   cualquierDia?: boolean;
   /** «El miércoles, y si no el jueves»: lo que vale si lo primero no puede ser. */
   siNo: string[];
+  /** «El día antes», «más tarde»: se ha contado desde la cita que hay. */
+  relativa: boolean;
   telefono?: string;
   /** Da más de uno y no se sabe cuál quiere. */
   telefonoDudoso: boolean;
@@ -136,7 +138,9 @@ function numero(palabra: string): number {
   if (/^\d/.test(palabra)) return Number(palabra);
   return palabra === 'un' ? 1 : NUMEROS.indexOf(palabra);
 }
-const Y_MEDIA = '(?:\\s+(y|menos)\\s+(media|cuarto|cinco|diez|veinte|veinticinco)\\b)?';
+const CON_MINUTOS = '\\s+(?:y|menos)\\s+(?:media|cuarto|cinco|diez|veinte|veinticinco)\\b';
+/** Si los lleva, no se puede leer la hora sin ellos. */
+const Y_MEDIA = `(?:\\s+(y|menos)\\s+(media|cuarto|cinco|diez|veinte|veinticinco)\\b|(?!${CON_MINUTOS}))`;
 /** «de la tarde», «h», «pm»: lo que puede ir detrás de una hora. */
 const DETRAS =
   '(?:\\s*(?:h|hs|horas)\\b)?(?:\\s+en punto)?(?:,?\\s+(?:de|por|a)\\s+la\\s+(manana|tarde|noche)\\b|\\s+del\\s+(mediodia)\\b|\\s*([ap])\\.?m\\b\\.?)?';
@@ -146,6 +150,10 @@ const NO_ES_DIA =
 /** Lo que puede seguir a «las dos» cuando es una hora: evita leer una en «las dos ruedas». */
 const TRAS_HORA =
   '(?=\\s*(?:$|[^\\s\\p{L}\\p{N}]|(?:y|o|u|a|de|del|el|en|para|por|manana|hoy|pasado|esta|este|mejor|si|pero|no|gracias|vale|estaria|me|va|puede|puedo|libre|soy|con|que)\\b|lunes|martes|miercoles|jueves|viernes|sabado))';
+
+/** Con la preposición delante, «a las once lucía vega» es una hora; «a las dos ruedas», no. */
+const NO_ES_HORA =
+  '(?!\\s+(?:rued|bici|cubiert|llant|camar|pastill|cosas|person|mujer|hij|amig|citas|veces|semanas|partes|herman|chic|nin|ultim|primer)\\p{L}*)';
 
 type Contexto = {
   hoy: string;
@@ -189,6 +197,7 @@ export function leer(
     rechazaDias: [],
     siNo: [],
     conMinutos: false,
+    relativa: false,
     telefonoDudoso: false,
     telefonoMal: false,
     resto: '',
@@ -232,6 +241,14 @@ export function leer(
   leerFechasConNombre();
   leerPeriodos();
   leerLimites();
+  // «Para Semana Santa»: se sabe que quiere otra fecha, pero no cuál.
+  const conEpoca = new RegExp(
+    `\\b(?:para|en|por|hasta|antes de|despues de)(?: la| las| el)? ${EPOCAS}(?=$|[^\\p{L} ]| (?:que|si|a|y|me|no|por|soy|con|para|quiero)\\b)`,
+    'u',
+  );
+  if (!fechas.length && !lectura.periodo && conEpoca.test(resto)) {
+    rara('No sé qué días son esos exactamente: necesito una fecha.');
+  }
 
   const dias = elegirEntre(original, fechas, { yaElegidas: elegidas });
   const momentos = elegirEntre(original, horas, { yaElegidas: elegidas });
@@ -485,15 +502,19 @@ export function leer(
     const otroDia = (m: RegExpMatchArray, dias: number) => {
       const base = fijada ?? anterior;
       if (!base) return false;
+      lectura.relativa = true;
       const fecha = sumarDias(base, dias);
       if (fecha < hoy) rara('Ese día ya ha pasado.');
       else esElDia(m, fecha);
       return true;
     };
-    cada('\\b(?:(?:al?|el) dia (?:siguiente|despues|posterior)|al otro dia)\\b(?! del?\\b)', (m) =>
-      otroDia(m, 1),
+    cada(
+      '\\b(?:(?:al?|el) dia (?:siguiente|(?:de )?despues|posterior)|al otro dia)\\b(?! del?\\b)',
+      (m) => otroDia(m, 1),
     );
-    cada('\\b(?:el )?dia (?:antes|anterior|previo)\\b(?! del?\\b)', (m) => otroDia(m, -1));
+    cada('\\b(?:(?:el )?dia (?:(?:de )?antes|anterior|previo)|la vispera)\\b(?! del?\\b)', (m) =>
+      otroDia(m, -1),
+    );
     cada('\\ba la semana siguiente\\b', (m) => otroDia(m, 7));
     const LUEGO = '(despues|mas tarde|mas adelante|antes|mas temprano|mas pronto)\\b(?! del?\\b)';
     const signo = (palabra = '') => (/^(?:antes|mas temprano|mas pronto)/.test(palabra) ? -1 : 1);
@@ -506,6 +527,7 @@ export function leer(
       const minutos = (cuantos(m[1]) + (m[3] ? 0.5 : 0)) * (m[2] === 'hora' ? 60 : 1);
       const total = aMinutos(suHora) + minutos * signo(m[4]);
       if (total < 0 || total >= 1440) return false;
+      lectura.relativa = true;
       apuntar(horas, m, [aHora(total)]);
       return true;
     });
@@ -526,6 +548,7 @@ export function leer(
         if (negadoAntes(inicio) || negadoDespues(inicio + m[0].length)) return true;
         const luego = /tarde|despues/.test(m[1] ?? '');
         if (suHora) {
+          lectura.relativa = true;
           lectura.rango = luego
             ? { desde: aHora(Math.min(aMinutos(suHora) + 1, 1439)), hasta: '24:00' }
             : { desde: '00:00', hasta: suHora };
@@ -686,9 +709,11 @@ export function leer(
     };
     const HORA = `${NUM}\\b${Y_MEDIA}${DETRAS}`;
     cada(`(?<=\\blas? )${HORA}${TRAS_HORA}`, conNombre);
+    cada(`(?<=\\b(?:a|sobre|hacia|desde|hasta) las? )${HORA}${NO_ES_HORA}`, conNombre);
     // «A las 10 quiero…»: con la preposición y en cifras no hay duda.
     cada(`(?<=\\b(?:a|sobre|hacia|para|desde|hasta) las )(?=\\d)${HORA}`, conNombre);
     cada(`\\b(?=\\S+ (?:y|menos) (?:media|cuarto))${HORA}`, conNombre);
+    cada(`(?<=\\blas? )(?=\\S+${CON_MINUTOS})${HORA}`, conNombre);
     cada(
       `(?<![\\d/.,:])\\b${NUM}\\s*(?:h\\b|de la (manana|tarde|noche)\\b|([ap])\\.?m\\b)`,
       (m, antes) => {
@@ -732,9 +757,9 @@ export function leer(
       franja(m, `media ${m[1]}`),
     );
     cada('\\bpasado manana\\b', (m) => esElDia(m, sumarDias(hoy, 2)));
-    // «Pasado, a las 10». Ni «el lunes pasado» ni «el día pasado».
+    // «Cita pasado», «pasado a las 10». Ni «el lunes pasado» ni «¿qué ha pasado?».
     cada(
-      '(?:^|(?<=\\b(?:para|mejor|o|y|pues|vale|si|no) |, ))pasado(?=$|[,.!?]| (?:a|por|sobre|si|no|mejor)\\b)',
+      `(?<!\\b(?:${DIA}|dia|mes|ano|finde|semana|verano|invierno|tiempo|he|has|ha|han|hemos|habia|haya|sido|esta|lo|el|la|del|al|muy) )\\bpasado(?=$|[,.;!?]| (?:a|al|por|sobre|si|no|mejor|soy|para|o|y|tengo|puedo|me)\\b)`,
       (m) => esElDia(m, sumarDias(hoy, 2)),
     );
     cada('\\besta (manana|tarde|noche)\\b', (m) => {
@@ -856,7 +881,7 @@ export function leer(
 }
 
 const SI_CLARO =
-  /\b(?:si|sip|sisi|vale|ok|okey|okay|oki|perfecto|correcto|exacto|confirm(?:o|ado|ada|a|ar|amos|ala|alo)|adelante|claro|dale|venga|genial|estupendo|listo|hazlo|reserva(?:la|lo|mela|melo|r|rla)?|apunta(?:la|lo|mela|melo)|de acuerdo|eso es|por supuesto|esta bien|todo bien|me parece bien|asi es|me (?:va|viene) (?:bien|perfecto|genial|estupendo)|por mi (?:bien|perfecto))\b|^(?:muy )?bien\b|^va(?: bien| perfecto)?[.!]*$|[👍👌✅✔☑]/u;
+  /\b(?:si|sip|sisi|vale|ok|okey|okay|oki|perfecto|correcto|exacto|confirm(?:o|ado|ada|a|ar|amos|ala|alo)|adelante|claro|dale|venga|genial|estupendo|listo|hazlo|reserva(?:la|lo|mela|melo|r|rla)?|apunta(?:la|lo|mela|melo)|de acuerdo|eso es|por supuesto|esta bien|todo bien|me parece bien|asi es|me (?:va|viene) (?:bien|perfecto|genial|estupendo)|por mi (?:bien|perfecto)|buenisimo|perfectisimo|ea|okis|oks|okeis|guay|fenomenal|fantastico|ideal|maravilloso|hecho|sep)\b|^(?:muy )?bien\b|^va(?: bien| perfecto)?[.!]*$|[👍👌✅✔☑]/u;
 /**
  * Dan largas aunque estén hechas de palabras de un sí: «ya si eso», «venga ya», «qué va, está bien
  * así», «si me va bien», «ahora confirmo». Ante la duda se pregunta: reservar sin querer es peor.
@@ -864,7 +889,7 @@ const SI_CLARO =
 const DA_LARGAS =
   /\bsi (?:me |te |os |lo |la )?(?:eso|va|viene)\b(?! es\b)|\bque va\b|\bya\b(?! mismo\b)|\bahora (?:te |os |lo |la )*confirm|\bconfirmo ahora\b(?! mismo)|\beso es todo\b|[👎❌🚫🤔🙄🤷]/u;
 const ACOMPANAN = new Set(
-  'si sip ahora vale ok okey okay oki perfecto correcto exacto confirmo confirmado confirmada confirma confirmar confirmamos confirmala confirmalo adelante claro dale venga genial estupendo hazlo reserva reservala reservalo reservamela reservamelo reservar reservarla apuntala apuntalo apuntamela apuntamelo de acuerdo eso es por supuesto esta bien todo me parece asi favor porfa porfavor gracias muchas mil la lo pues bueno muy que ya mismo ahi nos vemos entonces va viene tal cual cita quiero listo me mi por a esa misma sisi hola buenas senor senora los datos son correctos estan'.split(
+  'si sip ahora vale ok okey okay oki perfecto correcto exacto confirmo confirmado confirmada confirma confirmar confirmamos confirmala confirmalo adelante claro dale venga genial estupendo hazlo reserva reservala reservalo reservamela reservamelo reservar reservarla apuntala apuntalo apuntamela apuntamelo de acuerdo eso es por supuesto esta bien todo me parece asi favor porfa porfavor gracias muchas mil la lo pues bueno muy que ya mismo ahi nos vemos entonces va viene tal cual cita quiero listo me mi por a esa misma sisi buenisimo perfectisimo ea okis oks okeis guay fenomenal fantastico ideal maravilloso hecho sep hola buenas senor senora los datos son correctos estan'.split(
     ' ',
   ),
 );
@@ -874,7 +899,10 @@ const ACOMPANAN = new Set(
  * que no se espera, una pregunta o un «no», no vale para reservar.
  */
 export function esSi(mensaje: string): boolean {
-  const texto = normalizar(mensaje).replace(/\bsi+\b/g, 'si');
+  // «Siii», «vaaale».
+  const texto = normalizar(mensaje)
+    .replace(/([a-z])\1{2,}/g, '$1')
+    .replace(/\bsii\b/g, 'si');
   if (/[?¿]/.test(texto) || !SI_CLARO.test(texto) || DA_LARGAS.test(texto)) return false;
   return palabrasDe(texto).every((palabra) => ACOMPANAN.has(palabra));
 }

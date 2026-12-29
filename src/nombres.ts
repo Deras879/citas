@@ -1,6 +1,7 @@
+import { elegirEntre, type Mencion } from './elegir.ts';
 import { DIAS } from './ficha.ts';
 import { MARCA, normalizar, palabrasDe } from './lectura.ts';
-import { MESES } from './reescribir.ts';
+import { EPOCAS, MESES } from './reescribir.ts';
 
 /** Palabras sueltas que no pueden ser un nombre, aunque el modelo lo diga. */
 const NO_ES_NOMBRE = new Set(
@@ -11,8 +12,12 @@ const NO_ES_NOMBRE = new Set(
 /** De esas, las que además son apellidos: «Marta Martes», «Mar Primera», «Ángel Tarde». */
 const PUEDE_SER_APELLIDO = new Set([
   ...DIAS,
-  ...'dia dias manana tarde noche primera claro bueno buenos'.split(' '),
+  ...'dia dias manana tarde noche primera claro bueno buenos perfecto genial mejor igual nada nadie amigo amiga hermano hermana padre madre hijo hija marido mujer cliente persona'.split(
+    ' ',
+  ),
 ]);
+/** Las que contestan algo y no son de ningún nombre si van solas: «Perfecto», «Buenos días». */
+const RELLENO = new Set('perfecto genial claro bueno buenos dia dias mejor igual nada'.split(' '));
 const PARTICULA = /^(?:de|del|la|las|los|y|i|da|do|dos|san|santa|von|van)$/;
 const MAXIMO_DE_PALABRAS = 8;
 
@@ -49,30 +54,84 @@ type Opciones = {
   loEspera: boolean;
 };
 
+const esNunca = (simple: string) => NO_ES_NOMBRE.has(simple) && !PUEDE_SER_APELLIDO.has(simple);
+
+type Lectura = {
+  propias: Set<string>;
+  /** Las palabras del nombre que dio el modelo. */
+  delModelo: string[];
+  /** Va detrás de «me llamo»: es su nombre aunque se llame Perfecto Cadena. */
+  presentado: boolean;
+  /** Se le acaba de pedir. */
+  loEspera: boolean;
+  /** Ya hay un servicio elegido, así que «Cadena» no hace falta para saber cuál es. */
+  conServicio: boolean;
+};
+
 /** Desde una palabra, todas las que siguen siendo del nombre, con sus «de la». */
-function tirada(mensaje: string, palabras: Palabra[], desde: number, propias: Set<string>): string {
+function tirada(
+  mensaje: string,
+  palabras: Palabra[],
+  desde: number,
+  { propias, delModelo, presentado, loEspera, conServicio }: Lectura,
+): string {
   const enMinusculas = !esMayuscula(palabras[desde]) || mensaje.toUpperCase() === mensaje;
   const suyas: Palabra[] = [];
+  const pegada = (a: Palabra | undefined, b: Palabra | undefined) =>
+    a && b && /^\s+$/.test(mensaje.slice(a.fin, b.inicio)) ? b : undefined;
+  /** Las que vienen detrás, seguidas y con mayúscula. */
+  const mayusculasDetras = (i: number) => {
+    let cuantas = 0;
+    while (esMayuscula(pegada(palabras[i + cuantas], palabras[i + cuantas + 1]))) cuantas++;
+    return cuantas;
+  };
+  const loDijoElModelo = (simple: string) =>
+    delModelo.length > 1 && delModelo.includes(simple) && delModelo.some((una) => !esRara(una));
+  const esRara = (simple: string) => NO_ES_NOMBRE.has(simple) || propias.has(simple);
+
+  /** Una palabra corriente o del negocio que aquí es parte del nombre: «Raúl Amigo Nieto». */
+  const esDelNombre = (i: number, una: Palabra, primera: boolean): boolean => {
+    const detras = mensaje.slice(una.fin);
+    if (esNunca(una.simple) || SIGUE_HORA.test(detras)) return false;
+    const siguiente = pegada(una, palabras[i + 1]);
+    const sigueElNombre =
+      siguiente &&
+      !esNunca(siguiente.simple) &&
+      (enMinusculas || esMayuscula(siguiente) || presentado);
+    const conParticula =
+      !enMinusculas &&
+      siguiente &&
+      PARTICULA.test(siguiente.simple) &&
+      esMayuscula(palabras.slice(i + 2).find((otra) => !PARTICULA.test(otra.simple)));
+    // «Soy Paz Cadena y quiero cita».
+    const seguro = presentado || loDijoElModelo(una.simple);
+    const sigueOtraCosa = seguro && siguiente && esNunca(siguiente.simple);
+    if (!ACABA.test(detras) && !sigueElNombre && !conParticula && !sigueOtraCosa) return false;
+    if (seguro) return true;
+    if (primera) {
+      const esDia = (DIAS as readonly string[]).includes(una.simple);
+      if (enMinusculas || !(esDia || una.simple === 'perfecto')) return false;
+      // «Perfecto Gil» es un nombre; «Perfecto Ana Ruiz», un sí y un nombre.
+      return (esDia && loEspera) || mayusculasDetras(i) === 1;
+    }
+    if (enMinusculas && !loEspera) return false;
+    if (!propias.has(una.simple)) return true;
+    const otroServicio = palabras.some(
+      (otra) => otra !== una && !suyas.includes(otra) && propias.has(otra.simple),
+    );
+    return conServicio || otroServicio || (suyas.length === 1 && /^[\s,.:]*\+?\d{3}/.test(detras));
+  };
+
   for (let i = desde; i < palabras.length && suyas.length < MAXIMO_DE_PALABRAS; i++) {
     const una = palabras[i];
     const anterior = suyas.at(-1);
-    if (!una || (anterior && !/^\s+$/.test(mensaje.slice(anterior.fin, una.inicio)))) break;
-    const detras = mensaje.slice(una.fin);
+    if (!una || (anterior && !pegada(anterior, una))) break;
     if (anterior && PARTICULA.test(una.simple) && !(enMinusculas && una.simple === 'y')) {
       suyas.push(una);
       continue;
     }
-    if (propias.has(una.simple) || (!enMinusculas && !esMayuscula(una))) break;
-    if (NO_ES_NOMBRE.has(una.simple)) {
-      const apellido =
-        PUEDE_SER_APELLIDO.has(una.simple) && !SIGUE_HORA.test(detras) && ACABA.test(detras);
-      const dePila =
-        PUEDE_SER_APELLIDO.has(una.simple) &&
-        !anterior &&
-        esMayuscula(una) &&
-        !SIGUE_HORA.test(detras);
-      if (!apellido && !dePila) break;
-    }
+    if (!enMinusculas && !esMayuscula(una)) break;
+    if (esRara(una.simple) && !esDelNombre(i, una, !anterior)) break;
     suyas.push(una);
   }
   while (PARTICULA.test(suyas.at(-1)?.simple ?? '')) suyas.pop();
@@ -85,7 +144,7 @@ function tirada(mensaje: string, palabras: Palabra[], desde: number, propias: Se
 }
 
 /**
- * Marca los días de la semana que son parte de un nombre («Marta Martes», «Domingo Peral») para
+ * Marca los días que son parte de un nombre («Marta Martes», «Eva Mañana») para
  * que nadie los lea como una fecha. La marca la quita `leer`.
  */
 export function marcarNombres(
@@ -100,7 +159,9 @@ export function marcarNombres(
     !una || propias.has(una.simple) || NO_ES_NOMBRE.has(una.simple);
   const esDeNombre = (i: number): boolean => {
     const una = palabras[i];
-    if (!una || !(DIAS as readonly string[]).includes(una.simple)) return false;
+    if (!una || ![...DIAS, 'manana'].includes(una.simple)) return false;
+    // En minúscula, «ana mañana» dice cuándo.
+    if (una.simple === 'manana' && !esMayuscula(una)) return false;
     const pegadas = (a?: Palabra, b?: Palabra) =>
       a && b && /^\s+$/.test(mensaje.slice(a.fin, b.inicio));
     const previa = pegadas(palabras[i - 1], una) ? palabras[i - 1] : undefined;
@@ -143,6 +204,8 @@ export function marcarNombres(
 
 export type Nombrado = {
   nombre?: string;
+  /** Lo que hay en el mensaje que es un nombre, valga o no para la cita. */
+  visto?: string;
   /** Es para otra persona y no dice cómo se llama: el nombre que había ya no vale. */
   olvidar?: boolean;
 };
@@ -159,16 +222,21 @@ export function leerNombre(
     pregunta: boolean;
     cambia: boolean;
     telefono: boolean;
+    conServicio: boolean;
     /** Lo que queda sin fechas, horas ni teléfono. */
     resto: string;
   },
 ): Nombrado {
   const { propias, loEspera, propuesto, actual, pregunta, cambia, telefono, resto } = datos;
+  const suelta = palabrasDe(propuesto);
   const texto = normalizar(mensaje);
   const palabras = enPalabras(mensaje);
-  const desde = (i: number) => {
-    const leido = i < 0 ? '' : tirada(mensaje, palabras, i, propias);
-    return leido && !/^\p{L}$/u.test(leido) ? leido : undefined;
+  const desde = (i: number, presentado = false) => {
+    const como = { ...datos, delModelo: suelta, presentado };
+    const leido = i < 0 ? '' : tirada(mensaje, palabras, i, como);
+    if (!leido || /^\p{L}$/u.test(leido) || palabrasDe(leido).every((una) => RELLENO.has(una)))
+      return presentado && leido ? leido : undefined;
+    return leido;
   };
   /** La primera palabra que hay detrás de una frase, contada en palabras. */
   const detrasDe = (patron: RegExp, conPuentes = true): number => {
@@ -186,7 +254,7 @@ export function leerNombre(
     return sitio < palabras.length && !/[.;!?]/.test(enMedio) ? sitio : -1;
   };
   const acabaBien = (i: number, sePresenta = false) => {
-    const nombre = desde(i);
+    const nombre = desde(i, sePresenta);
     if (!nombre) return undefined;
     if (esMayuscula(palabras[i])) return nombre;
     const cuantas = nombre.split(' ').length;
@@ -195,34 +263,107 @@ export function leerNombre(
     return ultima && ACABA.test(mensaje.slice(ultima.fin)) ? nombre : undefined;
   };
 
-  const suelta = palabrasDe(propuesto);
   const sitioDelModelo =
     suelta.length && suelta.length <= MAXIMO_DE_PALABRAS
       ? palabras.findIndex((_, i) => suelta.every((una, j) => palabras[i + j]?.simple === una))
       : -1;
-  const servible = !suelta.every((una) => NO_ES_NOMBRE.has(una) || propias.has(una));
+  const enteroEnMayusculas =
+    suelta.length > 1 &&
+    suelta.every((una, i) => !esNunca(una) && esMayuscula(palabras[sitioDelModelo + i])) &&
+    !suelta.every((una) => RELLENO.has(una) || propias.has(una));
+  const servible =
+    enteroEnMayusculas || !suelta.every((una) => NO_ES_NOMBRE.has(una) || propias.has(una));
   // «Soy Ana» entero no es el nombre: empieza donde empieza el nombre.
   let sitio = sitioDelModelo;
   while (sitio >= 0 && /^(?:soy|me|llamo|nombre|a|de|es)$/.test(palabras[sitio]?.simple ?? ''))
     sitio++;
-  const delModelo = servible ? desde(sitio) : undefined;
+  // «Perfecto Gil», si el modelo solo da «Gil».
+  if (palabras[sitio - 1]?.simple === 'perfecto' && desde(sitio - 1)) sitio--;
+  // «Raúl Amigo Nieto», si solo da «Nieto»: delante, pegado y con mayúscula, está el resto.
+  const suyo = sitio >= 0 ? (palabras[sitio]?.simple ?? '') : '';
+  if (loEspera && suelta.length === 1) {
+    for (let i = sitio - 1; i >= 0; i--) {
+      const previa = palabras[i];
+      if (!previa || !esMayuscula(previa) || RELLENO.has(previa.simple)) break;
+      if (palabrasDe(desde(i) ?? '').includes(suyo)) sitio = i;
+    }
+  }
+  /** «Para mi Orbea» y «para Semana Santa» no son nadie. */
+  const noEsNadie = (i: number) => {
+    const antes = normalizar(mensaje.slice(0, palabras[i]?.inicio ?? 0));
+    const detras = normalizar(mensaje.slice(palabras[i]?.inicio ?? 0));
+    return (
+      /\b(?:mi|mis|tu|un|una|nuestr[oa])$/.test(antes) ||
+      (/\b(?:para|en|por|hasta|de)(?: la| las| el)?$/.test(antes) &&
+        new RegExp(`^${EPOCAS}(?!\\p{L}| (?!que)\\p{Lu})`, 'u').test(detras) &&
+        !esMayuscula(palabras[i + (/^semana santa/.test(detras) ? 2 : 1)]))
+    );
+  };
+  const delModelo = servible && sitio >= 0 && !noEsNadie(sitio) ? desde(sitio) : undefined;
 
   const paraOtro = PARA_OTRO.test(texto);
   const deOtro = paraOtro
     ? acabaBien(detrasDe(new RegExp(PARA_OTRO.source, 'u')))
     : (() => {
-        const i = detrasDe(
-          /\b(?:quien (?:va|viene|ira|vendra|acude) es|(?:es|cita|hora|hueco|turno|otra|apunta\p{L}*|pon(?:la|lo)|reserva\p{L}*) (?:para|a nombre de)|(?:apunta|pon|cambia)(?:la|lo) a) /u,
+        const conPara = detrasDe(
+          /\b(?:es|cita|hora|hueco|turno|otra|apunta\p{L}*|pon(?:la|lo)|reserva\p{L}*) para /u,
+          false,
         );
+        const i =
+          conPara >= 0
+            ? conPara
+            : detrasDe(
+                /\b(?:quien (?:va|viene|ira|vendra|acude) es|(?:apunta|pon|cambia)(?:la|lo) a) /u,
+              );
         const fecha = [...DIAS, ...MESES, 'manana'].includes(palabras[i]?.simple ?? '');
-        return esMayuscula(palabras[i]) && !fecha ? desde(i) : undefined;
+        if (!esMayuscula(palabras[i]) || fecha || noEsNadie(i)) return undefined;
+        const nombre = desde(i);
+        // «Para Orbea», a secas, puede ser cualquier cosa: hace falta que el modelo vea un nombre.
+        const seguro = conPara < 0 || nombre?.includes(' ') || i === sitio;
+        return seguro ? nombre : undefined;
       })();
+  /** «Cambia el nombre de Ana Ruiz a Eva Sol», «no es Ana Ruiz, es Eva Sol». */
+  const corregido = (() => {
+    const suyo = actual ? palabrasDe(actual) : [];
+    const dondeEsta = palabras.findIndex((_, i) =>
+      suyo.every((una, j) => palabras[i + j]?.simple === una),
+    );
+    if (!actual || dondeEsta < 0) return undefined;
+    const menciones: Mencion[] = [];
+    for (let i = 0; i < palabras.length; i++) {
+      const esta = i === dondeEsta ? actual : esMayuscula(palabras[i]) ? desde(i) : undefined;
+      const abre = i === 0 && !esMayuscula(palabras[1]) && i !== dondeEsta;
+      const inicio = palabras[i]?.inicio;
+      if (!esta || abre || inicio === undefined) continue;
+      const cuantas = esta.split(' ').length;
+      const fin = palabras[i + cuantas - 1]?.fin ?? inicio;
+      menciones.push({ valor: [esta], inicio, fin });
+      i += cuantas - 1;
+    }
+    // Las posiciones son las del mensaje: se compara con uno que las conserva.
+    const igualDeLargo = [...mensaje].map(
+      (letra) => normalizar(letra).slice(0, letra.length) || ' ',
+    );
+    const { quedan } = elegirEntre(igualDeLargo.join(''), menciones, {
+      yaElegidas: [actual],
+      soloNo: true,
+    });
+    return quedan.length === 1 && quedan[0] !== actual ? quedan[0] : undefined;
+  })();
   const presentado = acabaBien(
-    detrasDe(/\b(?:me llamo|mi nombre es|a nombre de|al nombre de) /),
+    detrasDe(
+      /\b(?:me llamo|(?:mi|el) nombre (?:(?:correcto|bueno|completo) )?es|a nombre de|al nombre de|nombre (?:a|por)) /,
+    ),
     true,
   );
   const soy = detrasDe(/\bsoy /, false);
-  const deSoy = esMayuscula(palabras[soy]) || telefono || loEspera ? acabaBien(soy) : undefined;
+  const deSoy = esMayuscula(palabras[soy])
+    ? desde(soy, true)
+    : telefono || loEspera
+      ? acabaBien(soy)
+      : undefined;
+  const visto = delModelo ?? deOtro ?? presentado ?? deSoy;
+  if (corregido) return { nombre: corregido, visto };
 
   const mismo = (a: string | undefined, b: string | undefined) =>
     Boolean(a && b && palabrasDe(a)[0] === palabrasDe(b)[0]);
@@ -240,7 +381,7 @@ export function leerNombre(
     }
   }
   if (paraOtro && !(presentado ?? deSoy)) return { olvidar: Boolean(actual) };
-  if (pregunta) return {};
+  if (pregunta) return { visto };
   if (presentado ?? deSoy) return { nombre: presentado ?? deSoy };
 
   // «Iker Sal 600 000 001». Sin el modelo, solo vale si está escrito como un nombre o junto al
@@ -249,16 +390,14 @@ export function leerNombre(
     /((?:\p{Lu}[\p{L}\p{M}'’-]+ ?)(?:\p{L}[\p{L}\p{M}'’-]* ?){1,7})[,.:]? *\+?\d{3}/u,
   );
   if (junto && telefono) {
-    const i = palabras.findIndex(
-      (una) =>
-        una.inicio >= (junto.index ?? 0) &&
-        !NO_ES_NOMBRE.has(una.simple) &&
-        !propias.has(una.simple),
-    );
-    const nombre = esMayuscula(palabras[i]) ? acabaBien(i) : undefined;
-    if (nombre?.includes(' ')) return { nombre };
+    for (const [i, una] of palabras.entries()) {
+      if (una.inicio < (junto.index ?? 0) || !esMayuscula(una)) continue;
+      const nombre = desde(i);
+      if (nombre?.includes(' ')) return { nombre };
+      if (nombre) break;
+    }
   }
-  if (!loEspera || cambia || /^no\b/.test(texto)) return {};
+  if (!loEspera || cambia || /^no\b/.test(texto)) return { visto };
   // Se le ha pedido el nombre y contesta con él y poco más.
   const quedan = palabrasDe(resto).filter((una) => !['telefono', 'movil', 'numero'].includes(una));
   if (!quedan.length || quedan.length > MAXIMO_DE_PALABRAS) return {};
@@ -276,6 +415,22 @@ export function leerNombre(
   const comoNombre = /^\p{Lu}\S*(?: \p{L}+)* \p{Lu}/u.test(suelto) && mensaje.includes(suelto);
   const unDia = palabras.length === 1 && (DIAS as readonly string[]).includes(normalizar(suelto));
   return comoNombre || unDia || telefono ? { nombre: suelto } : {};
+}
+
+/** El mensaje sin esos nombres: «Paz Cadena» no pide un cambio de cadena. */
+export function sinNombres(mensaje: string, nombres: (string | undefined)[]): string {
+  let limpio = mensaje;
+  for (const nombre of nombres) {
+    const suyas = palabrasDe(nombre ?? '');
+    if (!suyas.length) continue;
+    const palabras = enPalabras(limpio);
+    palabras.forEach((una, i) => {
+      if (!suyas.every((suya, j) => palabras[i + j]?.simple === suya)) return;
+      const fin = palabras[i + suyas.length - 1]?.fin ?? una.fin;
+      limpio = limpio.slice(0, una.inicio) + ' '.repeat(fin - una.inicio) + limpio.slice(fin);
+    });
+  }
+  return limpio;
 }
 
 const PIDE =

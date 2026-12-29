@@ -186,6 +186,13 @@ export function elegirEntre(
         return 'una';
       return undefined;
     }
+    // «He puesto el jueves y es el miércoles».
+    if (
+      new RegExp(`^,? (?:y|pero) (?:en realidad )?(?:es|era|seria|son)(?: ${ARTICULO})* $`).test(
+        medio,
+      )
+    )
+      return 'otra';
     const duda = /^,? [yo](?: |$)/.test(medio);
     if (!duda && /\b(?:dije|dicho|puse|puesto|escribi|escrito)\b[^.;]*$/.test(antes)) return 'otra';
     if (/^,? (?:(?:me |nos )?(?:va|viene|es|seria) )?mejor(?=$|[,.!])/.test(detras)) return 'otra';

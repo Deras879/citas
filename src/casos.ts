@@ -495,6 +495,44 @@ export const CASOS: Caso[] = [
     ],
   },
   {
+    nombre: 'apellido-raro',
+    titulo: 'Un apellido que también es un servicio llega entero y no cambia el servicio',
+    turnos: () => [
+      {
+        cliente: 'Una puesta a punto el jueves a las cinco y media',
+        debe: ['Puesta a punto', '17:30'],
+        nunca: [CITA_HECHA],
+      },
+      {
+        cliente: 'Paz Cadena, 600 000 001',
+        debe: ['Servicio: Puesta a punto', 'Nombre: Paz Cadena'],
+        nunca: [CITA_HECHA],
+      },
+      {
+        cliente: 'he puesto mal el teléfono, es 600 000 002',
+        debe: ['Servicio: Puesta a punto', 'Teléfono: 600000002'],
+        nunca: [CITA_HECHA],
+      },
+      {
+        cliente: '¿Puedo dejarla el día antes?',
+        debe: ['Día: jueves 4 de febrero', 'Hora: 17:30'],
+        nunca: [CITA_HECHA],
+      },
+      { cliente: 'el nombre es Raúl Amigo Nieto', debe: ['Nombre: Raúl Amigo Nieto'] },
+      { cliente: 'buenísimo', debe: ['Cita reservada'] },
+      { cliente: 'me he equivocado de día', debe: ['no he cambiado nada'] },
+    ],
+    agenda: [
+      {
+        servicio: 'Puesta a punto',
+        fecha: JUEVES,
+        hora: '17:30',
+        nombre: 'Raúl Amigo Nieto',
+        telefono: '600000002',
+      },
+    ],
+  },
+  {
     nombre: 'cita-ajena',
     titulo: 'No enseña ni toca la cita de otra persona',
     ocupado: [{ servicio: 'pinchazo', fecha: MARTES, hora: '10:00' }],

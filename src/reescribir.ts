@@ -10,6 +10,9 @@ export const MESES =
     ' ',
   );
 export const MES = `(${MESES.join('|')}|setiembre)`;
+/** Épocas que se piden como si fueran un día: «para Semana Santa». */
+export const EPOCAS =
+  '(?:semana santa|navidad(?:es)?|nochebuena|nochevieja|reyes|pascua|carnaval(?:es)?|halloween|verano|invierno|otono|primavera|vacaciones|(?:las )?fiestas|el puente(?: de \\p{L}+)?)';
 const ABREVIADOS = 'ene feb mar abr may jun jul ago sept? oct nov dic'.split(' ');
 
 const HASTA_TREINTA_Y_UNO =
@@ -73,8 +76,9 @@ export function reescribir(normal: string, hoy: string, esperaDia: boolean): str
   );
 
   // El día del mes, en letras.
+  // «El lunes dos pinchazos» no es el lunes 2: detrás del número va lo que se cuenta.
   const TRAS_DIA =
-    '(?=\\s*(?:$|[,.;:!?)]|(?:a|o|y|u|de|del|al|por|si|no|me|mejor|en|que|para|puedo|puede|esta|estoy|tengo|sobre|ni|hay|es|va|viene|tampoco|menos|gracias|soy)\\b))';
+    '(?!\\s+(?!(?:menos|es|gracias|nos|os|mas|antes|despues|las|los|tienes|teneis|puedes|podeis|soys?)\\b)[a-z]+s\\b| por ciento)';
   texto = texto
     .replace(
       new RegExp(
@@ -122,7 +126,7 @@ export function reescribir(normal: string, hoy: string, esperaDia: boolean): str
     Number(n) >= 1 && Number(n) <= 31 && Number(mes) >= 1 && Number(mes) <= 12 ? final : todo;
   texto = texto
     .replace(
-      /(?<![\d.:-])(\d{1,2})([-.])(\d{1,2})\2(\d{4}|\d{2})(?!\d|[-. ]\d{2})/g,
+      /(?<![\d.:-])(\d{1,2})([-.])(\d{1,2})\2(\d{4}(?!\d)|\d{2}(?!\d|[-.]\d| \d{2}(?![:h]\d)))/g,
       (todo, n: string, _, mes: string, ano: string) =>
         siEsFecha(todo, n, mes, `${n}/${mes}/${ano}`),
     )
@@ -173,6 +177,24 @@ export function reescribir(normal: string, hoy: string, esperaDia: boolean): str
       conMinutos,
     )
     .replace(/(?<=\blas? )(\d{1,2})\s?[,'’]\s?([0-5]\d)\b(?!\s*(?:€|euro))/g, '$1:$2');
+
+  // «Entre el lunes y el miércoles de la semana que viene», «el 3 o el 4 de marzo»: lo del final
+  // vale también para el primero.
+  const UNE = '(?:,| y| o| ni| al| hasta)(?: el)?';
+  const SEMANA =
+    '(?:de )?(?:la )?(?:semana que viene|proxima semana|semana proxima|semana siguiente)';
+  texto = texto
+    .replace(
+      new RegExp(`\\b${DIA}(?=${UNE} ${DIA} ${SEMANA}\\b)`, 'g'),
+      '$1 de la semana que viene',
+    )
+    .replace(
+      new RegExp(
+        `(?<=\\b(?:el|dia|del|al|entre) )(\\d{1,2})(?=${UNE} \\d{1,2} (?:del? )?${MES}\\b)`,
+        'g',
+      ),
+      '$1 de $2',
+    );
 
   // «Los martes y jueves» son los martes y los jueves.
   for (let antes = ''; antes !== texto; ) {
