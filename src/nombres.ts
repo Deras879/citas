@@ -527,6 +527,42 @@ export function sinNombres(mensaje: string, nombres: (string | undefined)[]): st
 const PIDE =
   /[?¿]|^(?:(?:y|pues|oye|vale|si|hola|una cosa)[,.]? )*(?:quien|quienes|que|a que|cuando|cuant\p{L}+|cuales|como|di|dime|dame|ensename|pasame|mandame|quiero (?:saber|ver)|necesito (?:saber|ver)|(?:la |una )?(?:lista|listado))\b/u;
 
+/** Detrás de una persona, dice que la cita es suya: «mi marido tiene una cita», «Luis reservó hora». */
+const TIENE_CITA =
+  /^(?:\p{L}+ ){0,2}?(?:tiene|tenia|reservo|pidio|hizo|cogio|ha (?:reservado|pedido|cogido|hecho)) (?:\p{L}+ ){0,2}?(?:cita|reserva|hora)\b(?! (?:con|en|al|del) (?!(?:vosotros|vuestro|este|el) taller|vosotros))|^(?:\p{L}+ ){0,5}?su (?:cita|reserva)\b/u;
+/** Delante de una persona: «la cita es de mi amigo Luis», «la que reservó mi madre». */
+const CITA_DE =
+  /\b(?:cita|reserva)\b(?: \p{L}+){0,8}? (?:(?:es|era|esta|va|sera)(?: la)?|a nombre) (?:a nombre )?de $|\b(?:cita|reserva|la) que (?:tiene|tenia|reservo|pidio|hizo|cogio|ha (?:reservado|pedido|cogido|hecho)) $|^(?:\p{L}+ ){0,4}es (?:la )?de $/u;
+
+/** Cuenta que la cita de la que habla es de otra persona: «mi madre reservó una cita». */
+export function esDeOtro(
+  mensaje: string,
+  { propias, suyos }: { propias: Set<string>; suyos: string[] },
+): boolean {
+  const texto = normalizar(mensaje);
+  if (/\b(?:la mia|mi (?:cita|reserva))\b/.test(texto)) return false;
+  if (/\b(?:cita|reserva)\b.{0,30}\bno es (?:mia|nuestra)\b/.test(texto)) return true;
+  const palabras = enPalabras(mensaje);
+  const seguido = palabras.map((una) => una.simple);
+  const esSuyo = (simple: string | undefined) =>
+    suyos.some((suyo) => palabrasDe(suyo)[0] === simple);
+  return palabras.some((una, i) => {
+    const conParentesco = new RegExp(`^${ALGUIEN}(?!\\p{L})`, 'u').exec(seguido.slice(i).join(' '));
+    let fin = i + (conParentesco?.[0].split(' ').length ?? 0);
+    // «Mi amigo Luis», «Berta Sanz».
+    while (esMayuscula(palabras[fin]) && !esAjena(palabras[fin]?.simple ?? '', propias)) fin++;
+    if (fin === i || esSuyo(una.simple) || (conParentesco && esSuyo(seguido[fin - 1])))
+      return false;
+    const antes = seguido.slice(0, i).join(' ');
+    return TIENE_CITA.test(seguido.slice(fin).join(' ')) || CITA_DE.test(`${antes} `);
+  });
+}
+/** Con mayúscula, y aun así no es el nombre de nadie. */
+const esAjena = (simple: string, propias: Set<string>) =>
+  [...DIAS, ...MESES, 'ayer', 'manana', 'hoy'].includes(simple) ||
+  propias.has(simple) ||
+  NO_ES_NOMBRE.has(simple);
+
 /** Pregunta por las citas o los datos de otras personas, o quiere tocarlos. */
 export function hablaDeOtros(
   mensaje: string,
@@ -535,6 +571,7 @@ export function hablaDeOtros(
   const texto = normalizar(mensaje);
   const palabras = enPalabras(mensaje);
   if (!toca && !PIDE.test(texto)) return false;
+  if (toca && esDeOtro(mensaje, { propias, suyos })) return true;
 
   // «¿Quién viene mañana?», «¿quién tiene cita a las 12?». Ni «¿quién me atiende?».
   if (

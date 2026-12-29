@@ -584,8 +584,33 @@ export function leer(
     });
   }
 
+  /** «El 4 lo más tarde posible»: con su día, es la última hora aunque no se haya preguntado cuál. */
+  function leerExtremos(): void {
+    const POSIBLE =
+      '(?: (?:posible|(?:que|como) (?:se )?(?:haya|tengas|tengais|tengan|quede|puedas|podais|puedan|pueda|sea)(?: ser)?(?: posible)?)|(?=$|[ ]*[,.;!?]))';
+    cada(
+      `\\b(?:(?:a )?(?:lo|la) mas (?:tarde|tardia)${POSIBLE}|cuanto mas tarde(?: sea)?,? mejor|(?:el )?ultimo hueco|(?:al|a) (?:el )?final (?:del dia|de la (?:tarde|manana|jornada)))`,
+      (m) => {
+        lectura.elige = 'ultima';
+        if (/manana$/.test(m[0])) lectura.rango = FRANJAS.manana;
+      },
+    );
+    // Sin decir el día, «lo más pronto posible» es cuanto antes, sea el día que sea.
+    const conDia = new RegExp(
+      `\\b(?:${DIA}|hoy|manana|(?:el|al|dia) \\d{1,2}|\\d{1,2}/\\d{1,2})\\b`,
+    );
+    if (!conDia.test(original)) return;
+    cada(
+      `\\b(?:(?:a )?(?:lo|la) mas (?:pronto|temprano|temprana)${POSIBLE}|cuanto mas (?:pronto|temprano)(?: sea)?,? mejor)`,
+      () => {
+        lectura.elige = 'primera';
+      },
+    );
+  }
+
   /** «La segunda», «la más tarde», de las horas que se acaban de enseñar. */
   function leerPuestos(): void {
+    leerExtremos();
     if (espera !== 'hora') return;
     const PUESTOS = 'primera segunda tercera cuarta quinta sexta septima octava'.split(' ');
     const elegir = (elige: Lectura['elige']) => {
