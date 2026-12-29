@@ -62,14 +62,20 @@ const RECLAMA = new RegExp(
 const NO_DA_CONTACTO =
   /\b(?:no|ni|tampoco|nunca|paso de|sin)\b(?: \p{L}+){0,5}? (?:telefonos?|movil|numeros?|correos?|email|mail|contacto|datos|doy|dare|dar\p{L}*|deis|dejar(?:lo|os|te|le)?|dejo)\b|\banonim\p{L}*|\bprefiero (?:no\b|que no)|\bno (?:quiero|hace falta|necesito) que (?:me|nos) (?:llam|escrib|contest|contact)\p{L}*/u;
 /** Lo deja, sin decir nada más. En cualquier otra frase puede ser parte de lo que cuenta. */
-const LO_DEJA =
-  /^(?:(?:pues|bueno|vale|ok|no|mira|uf|bah|buf|ah|que|entonces|al final)[ ,.!]+)*(?:no|nada|dejal[oa]|dejadlo|dejelo|deja|olvidal[oa]|olvidalo ya|paso|da igual|me da igual|es igual|mejor no|ya no|ya nada|no importa|no hace falta|no quiero(?: nada)?|no me interesa|ya (?:os |le )?(?:llamo|llamare|llamo yo)|lo dejo|cancelal[oa]|no avises(?: a nadie)?|no le avises|no digas nada)(?:[ ,.!]+(?:gracias|por favor|anda|ya|nada|igual|en paz|asi|entonces|mejor|dejal[oa]|muchas gracias))*[ .!]*$/u;
+const LO_DEJA = (() => {
+  const nada =
+    '(?:no|nada|dejal[oa]|dejadlo|dejelo|deja|olvidal[oa]|paso|(?:me )?da igual|es igual|mejor no|ya no|no importa|no hace falta|no quiero(?: nada)?|no me interesa|ya (?:os |le |les )?(?:llamo|llamare)(?: yo)?(?: (?:luego|manana|mas tarde))?|lo dejo|cancelal[oa]|no (?:le )?avises(?: a nadie)?|no digas nada)';
+  const delante = '(?:(?:pues|bueno|vale|ok|no|mira|uf|bah|buf|ah|que|entonces|al final)[ ,.!]+)*';
+  const detras =
+    '(?:gracias|muchas gracias|por favor|anda|ya|igual|en paz|asi|entonces|mejor|hombre|tranquil[oa])';
+  return new RegExp(`^${delante}${nada}(?:[ ,.!]+(?:${nada}|${detras}))*[ .!]*$`, 'u');
+})();
 const YA_LO_TIENE =
   /\b(?:el|al|a) (?:mismo|de siempre|mio|de (?:la|mi) (?:cita|reserva)|que (?:ya )?(?:tienes|teneis|tienen|os di|te di|di|he dado|deje))\b|\b(?:ya (?:lo|la|os lo|te lo) (?:tienes|teneis|tienen|di|he dado|deje)|ese mismo|ahi mismo)\b/;
 const PARA_QUE =
-  /\b(?:para|por) que\b.{0,30}\b(?:quier|necesit|sirve|pid|hace falta|vas a|vais a)\p{L}*|\bque (?:vas|vais|haceis|haces) .{0,15}\bcon (?:mi|el|mis)\b/u;
+  /\b(?:para|por) que\b.{0,30}\b(?:quier|necesit|sirve|pid|hace falta|vas a|vais a)\p{L}*|\bquien .{0,20}\b(?:ver|ve|vera|leer|lee|leera|tendra|tiene)\b|\bes (?:seguro|privado|confidencial)\b|\bque (?:vas|vais|haceis|haces) .{0,15}\bcon (?:mi|el|mis)\b/u;
 const PREGUNTA_CUANDO =
-  /\b(?:cuando|cuanto|que dia|a que hora|hoy|manana|tard\p{L}+|pronto|ya)\b.*\b(?:llam|contest|respond|escrib|dir[ai]|atend|leer?)\p{L}*|\b(?:llam|contest|respond|escrib|atend|leer?)\p{L}*\b.*\b(?:cuando|cuanto|hoy|manana|tard\p{L}+|pronto)\b/u;
+  /\b(?:cuando|cuanto|que dia|a que hora|hoy|manana|tard\p{L}+|pronto|ya)\b.*\b(?:llam|contest|respond|escrib|dec|dig|dir|atend|leer?)\p{L}*|\b(?:llam|contest|respond|escrib|atend|leer?)\p{L}*\b.*\b(?:cuando|cuanto|hoy|manana|tard\p{L}+|pronto)\b/u;
 const PREGUNTA_SI_YA =
   /\b(?:has|habeis|esta|se|le|ha|lo)\b.*\b(?:avisad|dich|guardad|llegad|enviad|mandad|pasad|apuntad|dejad|recibid)[oa]\b|\b(?:mi|el) (?:aviso|recado|mensaje)\b/u;
 const YA_NO_HACE_FALTA =
@@ -79,6 +85,9 @@ const ANADE =
 /** Avisa de que se retrasa, y no pide otra hora. */
 const LLEGA_TARDE =
   /\b(?:lleg(?:o|are|amos|aremos|ar|ando)|voy|vamos|ire|iremos)\b(?:(?! (?:la|esta|mas|el|de|por) ).){0,30}? (?:tarde|con retraso)\b|\bme (?:voy a retrasar|retrasare|retraso)\b/;
+/** Pregunta cómo va un trabajo que ya está en el taller, que solo lo sabe quien lo hace. */
+const COMO_VA =
+  /\b(?:esta|estan|teneis|habeis|han|ya)\b(?: \p{L}+){0,4} (?:list|terminad|arreglad|reparad|acabad|preparad)[oa]s?\b|\b(?:recoger|ir a por|pasar a por|pasar por) (?:ya )?mi\b/u;
 const ES_DE_OTRO = /\bsu (?:telefono|movil|numero|correo|email)\b/;
 
 /** Lo que no cuenta nada: con solo estas palabras no se sabe qué necesita. */
@@ -197,7 +206,8 @@ export type TurnoAviso = {
 };
 
 /** Respuestas que contestan algo de la ficha: repetirlas no es estar atascado. */
-const INFORMA = /^(?:horario|direccion|servicios?|servicio_.+|saludo|despedida|quienes_somos)$/;
+const INFORMA =
+  /^(?:horario|direccion|servicios?|servicio_.+|saludo|despedida|quienes_somos|privado|ajeno)$/;
 const FRASES_GUARDADAS = 8;
 const LARGO_DE_UNA_FRASE = 600;
 /** Turnos durante los que lo que no se supo contestar sigue siendo el motivo. */
@@ -407,7 +417,10 @@ export function crearAvisos({
       return `Solo para que el dueño pueda ${segun('contestarte', 'contestarle')}: se guarda con el aviso y no se usa para nada más. ${pedirContacto(turno, curso)}`;
     }
     if (mal) return pedirContacto(turno, curso, mal);
-    if (/\bno tengo\b/.test(texto) && /\b(?:telefono|movil|correo|email|mail)\b/.test(texto)) {
+    if (
+      /\bno (?:tengo|uso|utilizo|me funciona)\b/.test(texto) &&
+      /\b(?:telefono|movil|correo|email|mail)\b/.test(texto)
+    ) {
       const vale = /telefono|movil/.test(texto) ? 'un correo' : 'un teléfono';
       if (!curso.otraVia && !/\b(?:ni|nada|ningun\p{L}*)\b/u.test(texto)) {
         curso.otraVia = true;
@@ -447,6 +460,18 @@ export function crearAvisos({
         undefined,
         `No puedo borrar un aviso que ya está guardado, así que le he añadido lo que me ${segun('dices', 'dice')}.`,
       );
+    }
+    if (reciente && libre && esSi(mensaje) && !/reserv/.test(texto)) {
+      return `De acuerdo. El aviso está guardado. Si ${segun('necesitas', 'necesita')} algo más, ${segun('dímelo', 'dígamelo')}.`;
+    }
+    // «¿Cuánto vais a tardar en llamarme?» no pregunta lo que tarda ningún servicio.
+    const leLlaman =
+      /\b(?:me|nos) (?:\p{L}+ ){0,2}(?:llam|contest|respond|escrib|dig|dir)|\b(?:llam|contest|respond|escrib)\p{L}*(?:me|nos)\b/u.test(
+        texto,
+      );
+    if (pregunta && leLlaman && PREGUNTA_CUANDO.test(texto)) {
+      hecho.vez = vez;
+      return `${siCorrePrisa} El aviso está guardado, con este contacto: ${hecho.contacto}.${retomar()}`;
     }
     if (pregunta && !pideOtraCosa && (loNombra || reciente || /\bme\b/.test(texto))) {
       if (PREGUNTA_CUANDO.test(texto)) {
@@ -501,6 +526,14 @@ export function crearAvisos({
         if (!/codigo/.test(texto)) return cerrar(turno, NO_DA_CONTACTO.test(texto));
       }
     }
+    const pregunta = /[?¿]|^cuando\b/.test(texto);
+    const suTrabajo =
+      COMO_VA.test(texto) && !/\b(?:cita|reserva|casa|domicilio|cancelad\p{L}*)\b/u.test(texto);
+    if (pregunta && suTrabajo && libre && !estado.hecho && !turno.conocido?.telefono) {
+      const inicio =
+        'Desde aquí no puedo ver cómo va un trabajo que ya está en marcha, pero sí preguntárselo al dueño con un aviso.';
+      return pedirContacto(turno, abrir(turno, { motivos: [limpio] }), inicio);
+    }
     if (LLEGA_TARDE.test(texto) && libre && !estado.hecho) {
       const inicio = `Desde aquí no puedo apuntar un retraso en la cita. Si es para hoy, lo más seguro es llamar al ${telefono}, porque no sé cuándo leerá el dueño un aviso. Si no, puedo dejárselo.`;
       return pedirContacto(turno, abrir(turno, { motivos: [limpio] }), inicio);
@@ -517,9 +550,10 @@ export function crearAvisos({
     const molesto = ENFADO.test(texto) || ATASCO.test(texto) || claves.has('queja');
     if (!reclama && (!molesto || traeDatos)) return undefined;
     if (NO_DA_CONTACTO.test(texto) && !reclama) return undefined;
-    const lamento = reclama
-      ? 'Siento lo que ha pasado.'
-      : `Siento no estar ${segun('ayudándote', 'ayudándole')}.`;
+    const conElBot = !reclama && (ATASCO.test(texto) || /\beres\b/.test(texto));
+    const lamento = conElBot
+      ? `Siento no estar ${segun('ayudándote', 'ayudándole')}.`
+      : 'Siento lo que ha pasado.';
     if (estado.hecho) return cuentaAlgo(limpio, nombre) ? anadir(turno, [limpio]) : yaEsta(turno);
     if (estado.rechazado) return `${lamento} ${conElEquipo}${retomar()}`;
     const motivos = [...pendientes(turno), limpio];

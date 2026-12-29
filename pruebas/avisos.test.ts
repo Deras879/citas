@@ -175,6 +175,7 @@ test('quien no deja contacto no recibe un aviso guardado, ni insistencia', () =>
     'prefiero no dar datos',
     'no',
     'déjalo',
+    'da igual, ya llamo yo',
     'mejor no, gracias',
     'de forma anónima',
     'no tengo ni teléfono ni correo',
@@ -204,7 +205,10 @@ test('insistir en la misma conversación no crea otro aviso, y lo nuevo se suma 
   assert.match(di('dile al dueño que además falta un tornillo', PERSONA), /^Aviso actualizado\./);
   assert.match(di('mejor al 600 000 002'), /^Aviso actualizado\..*600000002/s);
   assert.match(di('borra el aviso', { claves: ['dejarlo'] }), /No puedo borrar/);
+  assert.match(di('vale', { claves: ['confirmar'] }), /El aviso está guardado/);
   assert.match(di('¿me llamarán hoy?', SIN_DATO), /No sé cuándo/);
+  assert.match(di('¿cuánto vais a tardar en llamarme?', SIN_DATO), /No sé cuándo/);
+  assert.match(di('cuánto tardaréis en decirme algo?', SIN_DATO), /No sé cuándo/);
   assert.match(di('¿le has avisado?', SIN_DATO), /ya está guardado/);
   const avisos = agenda.avisos();
   assert.equal(avisos.length, 1);
@@ -295,6 +299,20 @@ test('sin el código, el aviso cuenta también qué quería hacer con la cita', 
   );
   assert.match(respuesta, GUARDADO);
   assert.match(charla.agenda.avisos()[0]?.motivo ?? '', /anular mi cita/);
+});
+
+test('cómo va un trabajo ya empezado se lo pregunta al dueño, y no pide el código de una cita', () => {
+  for (const mensaje of [
+    '¿está lista mi bici?',
+    '¿habéis terminado ya la reparación? ¿está arreglada?',
+    '¿cuándo puedo recoger mi bici?',
+  ]) {
+    const { di, agenda } = empezar();
+    assert.match(di(mensaje, { claves: ['cita_existente'] }), /aviso.*teléfono o correo/s, mensaje);
+    assert.match(di('¿quién va a ver mi teléfono?', SIN_DATO), /Solo para que el dueño/);
+    assert.match(di('600 000 001'), GUARDADO);
+    assert.equal(agenda.avisos()[0]?.motivo, mensaje);
+  }
 });
 
 test('avisar de un retraso se le puede pasar al dueño, sin prometer que lo lea a tiempo', () => {
