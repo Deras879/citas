@@ -1,65 +1,6 @@
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { abrirAgenda } from '../src/agenda.ts';
-import { crearConversaciones } from '../src/conversacion.ts';
-import { type Ficha, leerFicha } from '../src/ficha.ts';
-import { RAIZ } from '../src/rutas.ts';
-
-const taller = leerFicha(join(RAIZ, 'ficha.json'));
-const peluqueria = leerFicha(join(RAIZ, 'pruebas', 'ficha-peluqueria.json'));
-/** Lunes 1 de febrero a las 12:00 en Madrid. */
-const LUNES = Date.parse('2027-02-01T11:00:00Z');
-const MARTES = '2027-02-02';
-
-type Entiende = { claves?: string[]; servicio?: string; nombre?: string };
-
-/** Una conversación en la que cada mensaje lleva lo que el modelo habría entendido. */
-function empezar(ficha: Ficha = taller) {
-  let ahora = LUNES;
-  const agenda = abrirAgenda({ ficha, archivo: ':memory:', ahora: () => ahora });
-  const conversaciones = crearConversaciones({ ficha, agenda, ahora: () => ahora });
-  const di = (mensaje: string, entiende: Entiende = {}, vez?: number) =>
-    conversaciones.turno({
-      sesion: 's',
-      mensaje,
-      vez: vez ?? conversaciones.contexto('s').vez,
-      entendido: {
-        peticiones: (entiende.claves ?? ['reservar']).map((clave) => ({ pide: mensaje, clave })),
-        servicio: entiende.servicio ?? '',
-        nombre: entiende.nombre ?? '',
-      },
-    });
-  return {
-    agenda,
-    conversaciones,
-    di,
-    citas: () =>
-      agenda.historial().map(({ cita, tipo, despues }) => ({
-        tipo,
-        servicio: cita.servicio,
-        nombre: cita.nombre,
-        telefono: cita.telefono,
-        ...despues,
-      })),
-    ocupar: (hora: string, fecha = MARTES, servicio = ficha.servicios[0]?.id ?? '') =>
-      agenda.reservar({ servicio, fecha, hora, nombre: 'Otra Persona', telefono: '600999999' }),
-    pasar: (minutos: number) => {
-      ahora += minutos * 60_000;
-    },
-  };
-}
-
-const TODO = 'Quiero cita para un pinchazo mañana a las 10, soy Ana Ruiz, 600 000 001';
-const DE_ANA = { servicio: 'pinchazo', nombre: 'Ana Ruiz' };
-const CITA_DE_ANA = {
-  tipo: 'reservada',
-  servicio: 'Arreglo de pinchazo',
-  nombre: 'Ana Ruiz',
-  telefono: '600000001',
-  fecha: MARTES,
-  hora: '10:00',
-};
+import { CITA_DE_ANA, DE_ANA, empezar, MARTES, peluqueria, TODO } from './charla.ts';
 
 test('con todos los datos de golpe, los repite y no reserva hasta el sí', () => {
   const { di, citas, agenda } = empezar();
@@ -532,12 +473,7 @@ test('sin ayuda del modelo reconoce un nombre junto al teléfono, y no toma por 
     servicio: 'frenos',
   });
   assert.match(conTelefono, /Nombre: Iker Sal/);
-  for (const mensaje of [
-    'cámbiala a las 13',
-    'pues justo después',
-    'Un momento',
-    'Cuando puedas',
-  ]) {
+  for (const mensaje of ['cámbiala a las 13', 'Un momento', 'Cuando puedas']) {
     const { di } = empezar();
     di('pinchazo mañana a las 10, 600 000 001', { servicio: 'pinchazo' });
     assert.match(di(mensaje), /¿A qué nombre la pongo\?/, mensaje);

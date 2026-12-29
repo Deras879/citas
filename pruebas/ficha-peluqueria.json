@@ -29,6 +29,7 @@
       "id": "corte",
       "nombre": "Corte de pelo",
       "descripcion": "Lavado, corte y secado.",
+      "tambien": ["cortar"],
       "precio": 18.5,
       "duracionMinutos": 40
     },
@@ -36,6 +37,7 @@
       "id": "tinte",
       "nombre": "Tinte completo",
       "descripcion": "Color en todo el cabello, con lavado y secado.",
+      "tambien": ["teñir", "teñido"],
       "precio": 46,
       "duracionMinutos": 120
     }
