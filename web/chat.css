@@ -243,6 +243,7 @@ main {
 }
 
 .opciones:not(.final):has(button:disabled) {
+  display: flex;
   gap: 0 12px;
   padding-block: 2px;
 }
