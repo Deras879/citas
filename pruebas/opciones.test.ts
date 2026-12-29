@@ -196,6 +196,26 @@ test('se deja un aviso con botones, y con el teléfono de la cita si lo hay', ()
   assert.deepEqual(otro.agenda.avisos(), []);
 });
 
+test('quien ha pulsado «Mover mi cita» sin tener ninguna puede salir de ahí', () => {
+  for (const seguir of [[], ['No tengo el código']]) {
+    const charla = charlar();
+    charla.escribir('Quiero mover mi cita');
+    for (const boton of seguir) charla.pulsar(boton);
+    assert.match(charla.pulsar('Quiero una cita nueva'), /¿Qué servicio/);
+  }
+  const charla = charlar();
+  charla.escribir('Quiero cancelar mi cita');
+  assert.match(charla.escribir('en realidad quiero una'), /¿Qué servicio/);
+});
+
+test('tras saludar y tras ver los servicios se puede pedir cita', () => {
+  for (const mensaje of ['hola', '¿Qué servicios y precios hay?']) {
+    const charla = charlar();
+    charla.escribir(mensaje);
+    assert.match(charla.pulsar('Quiero una cita'), /¿Qué servicio/);
+  }
+});
+
 test('a un «no» al resumen le siguen botones con lo que se puede cambiar', () => {
   for (const [letrero, pide] of [
     ['La hora', /¿A qué hora/],

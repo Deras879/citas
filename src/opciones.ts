@@ -123,11 +123,22 @@ export function opcionesDe(respuesta: string, ficha: Ficha): GrupoDeBotones[] {
     return alFinal(...ficha.servicios.map(({ nombre }) => nombre));
   }
 
+  // Quien ha pulsado «Mover mi cita» sin tener ninguna necesita por dónde salir.
+  if (/necesito su código, las diez/.test(respuesta)) {
+    return alFinal('No tengo el código', 'Quiero una cita nueva');
+  }
+  if (/^Sin el código no puedo/m.test(respuesta)) {
+    return alFinal('Avisa al dueño', 'Quiero una cita nueva');
+  }
   if (/«avisa al dueño»|: (?:dime|dígame) un teléfono o un correo/.test(respuesta)) {
     return alFinal('Avisa al dueño');
   }
   if (/Si quieres? (?:cita, (?:dime|dígame) qué día|una, (?:dime|dígame) para qué)/.test(final)) {
     return alFinal('Quiero una cita');
+  }
+  if (respuesta.startsWith('Estos son nuestros servicios')) return alFinal('Quiero una cita');
+  if (final.endsWith('también pedirme una cita, moverla o cancelarla.')) {
+    return alFinal('Quiero una cita', 'Quiero mover mi cita', 'Quiero cancelar mi cita');
   }
   return [];
 }

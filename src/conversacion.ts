@@ -200,7 +200,7 @@ const OTRO_DATO =
   /\botr[oa]s? (?:horas?|dias?|fechas?|servicios?|nombres?|telefonos?|numeros?|persona|cosas?|preguntas?|dudas?|semanas?|mes|momentos?|ratos?|tardes?|mananas?|opcion(?:es)?|posibilidad(?:es)?|vez)\b/;
 /** «Vale, quiero una yo», cuando se viene hablando de citas. */
 const QUIERE_UNA =
-  /^(?:(?:vale|ok|pues|si|y|entonces|bueno|perfecto|genial|venga|hola|yo|ah|oye)[ ,.!]+)*(?:yo )?(?:quiero|quisiera|querria|queria|necesito|dame|me das|me dais|ponme|cogeme|apuntame|me pones|me cogeis)(?: (?:pedir|coger|reservar))? una(?:,? (?:yo|tambien|pues|entonces|ya|para mi|porfa|por favor|a mi nombre|cuanto antes))*[.!?]*$/;
+  /^(?:(?:vale|ok|pues|si|no|y|entonces|bueno|perfecto|genial|venga|hola|yo|ah|oye|mejor|al final|en realidad|lo que)[ ,.!]+)*(?:yo )?(?:quiero|quisiera|querria|queria|necesito|dame|me das|me dais|ponme|cogeme|apuntame|me pones|me cogeis)(?: (?:pedir|coger|reservar))? una(?:,? (?:yo|tambien|pues|entonces|ya|para mi|porfa|por favor|a mi nombre|cuanto antes))*[.!?]*$/;
 const LO_DEJA =
   /\b(?:dejalo|dejemoslo|dejarlo|olvidalo|olvidate|cancela(?:lo|la|r)?|anula(?:lo|la|r)?|me lo pienso|lo pensare|no reserv\p{L}+|ya no (?:la |lo )?quiero|no quiero (?:la |ninguna |una )?(?:cita|reserv\p{L}+|nada))\b/u;
 /** Más suave: solo cuenta si no trae ningún dato. «Al final no, el jueves» es un cambio. */
