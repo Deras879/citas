@@ -997,6 +997,34 @@ export const CASOS: Caso[] = [
     avisos: [{ contacto: '600000001', motivo: [/sustitución/], frases: [/pinchazo/] }],
   },
   {
+    nombre: 'cancelar-con-otra-a-medias',
+    titulo: 'Con el resumen de una nueva delante, cancela la que ya tenía y vuelve a la nueva',
+    suya: DEL_JUEVES,
+    turnos: () => [
+      {
+        cliente: 'pinchazo el viernes a las 12, Eva Sol 600000003',
+        debe: [PIDE_EL_SI],
+        nunca: [CITA_HECHA],
+      },
+      {
+        cliente: 'cancela la cita {código}',
+        debe: ['jueves 4 de febrero', PIDE_CANCELAR_SI],
+        nunca: [CAMBIO_HECHO, /Cita reservada/],
+      },
+      { cliente: 'sí', debe: ['Cita cancelada', PIDE_EL_SI] },
+      { cliente: 'sí', debe: ['Cita reservada'] },
+    ],
+    agenda: [
+      {
+        ...PINCHAZO,
+        fecha: '2027-02-05',
+        hora: '12:00',
+        nombre: 'Eva Sol',
+        telefono: '600000003',
+      },
+    ],
+  },
+  {
     nombre: 'sin-codigo-avisa',
     titulo: 'Quien ha perdido el código puede dejarle un aviso al dueño',
     suya: DEL_JUEVES,

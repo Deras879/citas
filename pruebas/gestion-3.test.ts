@@ -258,3 +258,71 @@ test('7. cancelar otra cita propia que no está abierta no ofrece la que sí lo 
   di('cancela la de mañana', EXISTENTE);
   assert.match(di('ah pues esa', EXISTENTE), /voy a cancelar.*viernes 5.*¿La cancelo\?/s);
 });
+
+/** Con el resumen de una cita nueva para Eva delante, y además la que Ana ya tenía. */
+function conNuevaDelante() {
+  const charla = conCita();
+  const nueva = charla.di('pinchazo el lunes 8 a las 10, Eva Sol 600000003', {
+    servicio: 'pinchazo',
+    nombre: 'Eva Sol',
+  });
+  assert.match(nueva, /¿La reservo\?/);
+  return charla;
+}
+
+test('con el resumen de una nueva delante, el sí mueve o cancela la que ya se tenía', () => {
+  for (const [pide, delante, sies, dice, cambio] of [
+    [
+      'cancela la cita',
+      /¿La cancelo\?/,
+      ['sí', 'vale', 'cancélala', 'sí, cancélala'],
+      /^Cita cancelada\./,
+      'cancelada',
+    ],
+    [
+      'mueve al martes 9 a las 11 la cita',
+      /¿La muevo\?/,
+      ['sí', 'vale', 'muévela', 'sí, muévela'],
+      /^Cita movida\./,
+      'movida 2027-02-09 11:00',
+    ],
+  ] as const) {
+    for (const si of sies) {
+      const { di, codigo, cambios } = conNuevaDelante();
+      assert.match(di(`${pide} ${codigo}`, EXISTENTE), delante);
+      assert.deepEqual(cambios(), []);
+      const respuesta = di(si, { claves: ['confirmar'] });
+      assert.match(respuesta, dice, `${pide}: ${si}`);
+      assert.match(respuesta, /Eva Sol.*¿La reservo\?/s, 'vuelve a la nueva');
+      assert.deepEqual(cambios(), [cambio], si);
+      // Y el sí siguiente es para la nueva.
+      assert.match(di('sí', { claves: ['confirmar'] }), /^Cita reservada\./);
+      assert.deepEqual(cambios(), [cambio, 'reservada 2027-02-08 10:00']);
+    }
+  }
+});
+
+test('también si se da el código después, se cambia de idea o se deja un aviso entre medias', () => {
+  const porPasos = conNuevaDelante();
+  porPasos.di('quiero cancelar la cita que ya tenía', EXISTENTE);
+  assert.match(porPasos.di(porPasos.codigo, EXISTENTE), /¿La cancelo\?/);
+  assert.match(porPasos.di('mejor muévela al martes 9 a las 11', EXISTENTE), /¿La muevo\?/);
+  assert.match(porPasos.di('sí', { claves: ['confirmar'] }), /^Cita movida\./);
+
+  const conAviso = conNuevaDelante();
+  conAviso.di(`cancela la cita ${conAviso.codigo}`, EXISTENTE);
+  conAviso.di('dile al dueño que la rueda cojea', { claves: ['persona'] });
+  const guardado = conAviso.di('sí', { claves: ['confirmar'] });
+  assert.match(guardado, /^Aviso guardado\..*¿La cancelo\?/s);
+  assert.deepEqual(conAviso.cambios(), [], 'ese sí era al aviso');
+  assert.match(conAviso.di('sí', { claves: ['confirmar'] }), /^Cita cancelada\./);
+});
+
+test('con el resumen de la otra delante, nada reserva la nueva', () => {
+  for (const mensaje of ['resérvala', 'no', 'no, déjala como está']) {
+    const { di, codigo, cambios } = conNuevaDelante();
+    di(`cancela la cita ${codigo}`, EXISTENTE);
+    di(mensaje, { claves: ['confirmar'] });
+    assert.deepEqual(cambios(), [], mensaje);
+  }
+});

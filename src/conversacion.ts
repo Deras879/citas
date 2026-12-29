@@ -377,9 +377,11 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     const sesion = sesionDe(clave);
     const entendido = corregirAveria(sesion, mensaje, dado.entendido);
     const leidos = leerCodigos(mensaje, esperaCodigo(sesion));
-    // Un «sí» contesta a lo último que se le ha enseñado: con el aviso de por medio, no reserva.
+    const aMedias = Boolean(sesion.aviso.curso?.pedido);
+    const alDia = vez === sesion.vez && !aMedias;
+    // Reservar pide además que lo último que se le ha enseñado sea ese resumen, y no el de mover o
+    // cancelar otra ni la pregunta de un aviso. El de la gestión se olvida solo si no se repite.
     const enPantalla = sesion.espera !== 'si' || /¿La reservo\?/.test(sesion.aviso.ultima ?? '');
-    const alDia = vez === sesion.vez && enPantalla;
     ponerAlDia(sesion);
     const pendiente = loPendiente(sesion.gestion);
     if (esDeOtro(leidos.limpio, { propias, suyos: nombresSuyos(sesion) })) {
@@ -388,12 +390,11 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     const { aviso } = sesion;
     avisos.guardarFrase(aviso, 'cliente', leidos.limpio);
     const paraElAviso = turnoDelAviso(sesion, mensaje, leidos, entendido, vez === sesion.vez);
-    const aMedias = Boolean(aviso.curso?.pedido);
     const respuesta = avisos.ofrecer(
       paraElAviso,
       avisos.atender(paraElAviso) ??
-        gestionar(sesion, leidos, entendido, alDia && !aMedias) ??
-        contestar(sesion, leidos.limpio, entendido, alDia && !aMedias),
+        gestionar(sesion, leidos, entendido, alDia) ??
+        contestar(sesion, leidos.limpio, entendido, alDia && enPantalla),
       aMedias,
     );
     avisos.guardarFrase(aviso, 'bot', respuesta);
