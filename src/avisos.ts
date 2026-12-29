@@ -466,7 +466,7 @@ export function crearAvisos({
     }
     // «¿Cuánto vais a tardar en llamarme?» no pregunta lo que tarda ningún servicio.
     const leLlaman =
-      /\b(?:me|nos) (?:\p{L}+ ){0,2}(?:llam|contest|respond|escrib|dig|dir)|\b(?:llam|contest|respond|escrib)\p{L}*(?:me|nos)\b/u.test(
+      /\b(?:me|nos) (?:\p{L}+ ){0,2}(?:llam|contest|respond|escrib|dig|dir)|\b(?:llam|contest|respond|escrib|dec)\p{L}*(?:me|nos)\b/u.test(
         texto,
       );
     if (pregunta && leLlaman && PREGUNTA_CUANDO.test(texto)) {
