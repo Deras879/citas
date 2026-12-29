@@ -297,7 +297,9 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     if (borrador && MEJOR_NO.test(texto) && !cambiaAlgo && !daDatos) return dejar(sesion);
     // Un «no» al resumen puede ser solo que algo está mal: se pregunta antes de tirarlo todo.
     const soloNo = sesion.espera === 'si' && /^(?:pues )?no[.!]*$/.test(texto);
-    if (borrador && claves.has('dejarlo') && !daDatos && !pideCita && !soloNo) return dejar(sesion);
+    // El modelo lo marca también en «no quiero X, quiero Y» y en alguna pregunta.
+    const traeOtraCosa = daDatos || cambiaAlgo || pideCita || pregunta;
+    if (borrador && claves.has('dejarlo') && !traeOtraCosa && !soloNo) return dejar(sesion);
 
     const partes: string[] = [];
     // Su código lo tiene que poder pedir siempre, lo entienda el modelo como lo entienda.

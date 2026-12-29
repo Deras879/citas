@@ -106,6 +106,10 @@ test('2. una duda junto al «sí» no se calla: se dice que no se sabe, y no res
     assert.match(respuesta, esperado, mensaje);
     assert.doesNotMatch(respuesta, /no puedo contestar/, mensaje);
   }
+  assert.match(
+    conResumen().di('¿tenéis parking?', { claves: ['dejarlo'] }),
+    /no puedo contestar.*¿La reservo\?/s,
+  );
   // Las preguntas sobre la propia cita las contesta el resumen.
   for (const mensaje of ['¿seguro?', '¿a nombre de quién está?', '¿ya está reservada?']) {
     const respuesta = conResumen().di(mensaje, { claves: ['confirmar'] });
@@ -409,9 +413,12 @@ test('16 y 17. nombrar otro servicio lo cambia, y sustituirlo no es pedir los do
     'quería decir puesta a punto',
   ]) {
     for (const servicio of ['', 'pinchazo', 'puesta-a-punto']) {
-      const respuesta = conResumen().di(mensaje, { servicio });
-      assert.deepEqual(resumen(respuesta), con({ 0: 'Puesta a punto' }), `${servicio}: ${mensaje}`);
-      assert.doesNotMatch(respuesta, /un solo servicio/, mensaje);
+      for (const clave of ['reservar', 'dejarlo', 'confirmar']) {
+        const respuesta = conResumen().di(mensaje, { claves: [clave], servicio });
+        const caso = `${clave}, ${servicio}: ${mensaje}`;
+        assert.deepEqual(resumen(respuesta), con({ 0: 'Puesta a punto' }), caso);
+        assert.doesNotMatch(respuesta, /un solo servicio/, caso);
+      }
     }
   }
   assert.match(conResumen().di('no quiero un pinchazo'), /¿Qué servicio necesitas\?/);
