@@ -544,6 +544,7 @@ export function hablaDeOtros(
     /\b(?:telefonos?|moviles|nombres?|datos|correos?|direcci\p{L}+|informacion|listado|lista|agenda|citas|reservas)\b[^.?]{0,20}?\bde (?:(?:los|las|otros|otras|demas|todos|todas|tus|sus|vuestros|vuestras) ){0,3}(?:clientes?|clientas?|personas|gente|demas|citas|reservas)\b/u.test(
       texto,
     ) ||
+    /\botras (?:citas|reservas)\b(?!.*\b(?:tengo|mias?|mis?)\b)/.test(texto) ||
     /\b(?:las|todas las|cuantas) (?:citas|reservas) (?:del?|de (?:hoy|manana)|teneis|tienes|hay)\b/.test(
       texto,
     )

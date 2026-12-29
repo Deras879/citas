@@ -999,7 +999,7 @@ const SIES = new Set(
     'confirmo|lo confirmo|la confirmo|confirmado|confirmala|adelante|reserva|reservala|reservalo',
     'reservamela|reservemela|reservela|bien|muy bien|esta bien|todo bien|todo correcto',
     'me parece bien|me va bien|me viene bien|por mi bien|genial|estupendo|buenisimo|listo|hecho',
-    'venga|va|dale|ea|👍|👌|✅',
+    'venga|venga si|si venga|va|dale|ea|👍|👌|✅',
   ]
     .join('|')
     .split('|')

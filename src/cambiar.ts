@@ -139,6 +139,8 @@ const ORIGEN = new RegExp(
   'u',
 );
 
+export const HABLA_DE_CANCELAR = /\b(?:cancel|anul)\p{L}*/u;
+
 /** Separa qué cita es («la del jueves») de adónde va («al viernes a las 12»). */
 export function separarOrigen(texto: string): { origen: string; destino: string } {
   const m = texto.match(ORIGEN);
@@ -176,7 +178,7 @@ const frases = (verbos: string) =>
     [...verbos.split('|'), 'segura', 'seguro', 'estoy seguro', 'estoy segura', 'si quiero'].flatMap(
       (verbo) =>
         ['', 'si ', 'vale ', 'ok ', 'si por favor ', 'que si ', 'si quiero '].flatMap((antes) =>
-          ['', ' gracias', ' por favor', ' porfa', ' ya'].map(
+          ['', ' gracias', ' por favor', ' porfa', ' ya', ' de una vez', ' ya de una vez'].map(
             (detras) => `${antes}${verbo}${detras}`,
           ),
         ),

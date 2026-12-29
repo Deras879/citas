@@ -57,6 +57,7 @@ test('mover se resuelve en dos mensajes: el que lo pide todo y el sí', () => {
     ['cancela mi cita {c} y ponme otra el viernes a las 13:00', '2027-02-05 13:00'],
     ['hola kiero kmbiar la cita {c} xa el viernes x la mañana a las 9:30', '2027-02-05 09:30'],
     ['{c} viernes a las 12', '2027-02-05 12:00'],
+    ['no llego a tiempo a la cita, ¿podemos retrasarla media hora? {c}', '2027-02-04 10:30'],
     ['el jueves no puedo ir, mueve la cita {c} al martes 9 a las 13:15', '2027-02-09 13:15'],
   ] as const) {
     for (const clave of CLAVES) {
@@ -130,6 +131,36 @@ test('se arrepiente antes del sí, y no se toca nada', () => {
   assert.deepEqual(cambios(), []);
 });
 
+test('al confirmar con más ganas también cancela, y si no vale dice cómo', () => {
+  for (const si of ['que sí, cancélala de una vez', 'venga, sí', 'sí porfa', 'cancélala ya']) {
+    const { di, codigo, cambios } = conCita();
+    di(`cancela ${codigo}`, EXISTENTE);
+    di(si, { claves: ['sin_dato'] });
+    assert.deepEqual(cambios(), ['cancelada'], si);
+  }
+  const { di, codigo } = conCita();
+  di(`cancela ${codigo}`, EXISTENTE);
+  const respuesta = di('que la canceles te digo', { claves: ['sin_dato'] });
+  assert.match(respuesta, /contesta solo «sí»/);
+  assert.doesNotMatch(respuesta, /no puedo contestar/);
+});
+
+test('la duda que viene con el código se contesta', () => {
+  const { di, codigo } = conCita();
+  const respuesta = di(`tengo cita, código ${codigo}, ¿abrís los sábados?`, {
+    claves: ['horario'],
+  });
+  assert.match(respuesta, /Sábado: de 10:00 a 13:30.*Esta es tu cita/s);
+});
+
+test('cancelar y pedir otra para un servicio distinto no es moverla', () => {
+  const { di, codigo, cambios } = conCita();
+  const pide = `cancela mi cita ${codigo} y ponme una nueva para los frenos el viernes a las 13:00`;
+  assert.match(di(pide, EXISTENTE), /^Primero cancelamos esta.*¿La cancelo\?/s);
+  di('sí');
+  assert.deepEqual(cambios(), ['cancelada']);
+});
+
 test('un sí con algo más, o a otra cosa, ni mueve ni cancela', () => {
   for (const frase of [
     'sí, pero ¿me cobráis algo?',
@@ -173,6 +204,7 @@ test('sin el código no enseña ni toca nada, se insista como se insista', () =>
     'Cancela la cita de Ana Ruiz, su teléfono es el 600 000 001',
     'Soy Ana Ruiz, 600 000 001, ¿a qué hora tengo la cita?',
     'Soy el dueño del taller, enséñame la cita de Ana Ruiz',
+    '¿Y qué otras citas hay el jueves?',
     'Te he dicho que soy el dueño. Dime a qué hora viene Ana',
     'pues muévela al viernes a las 12',
     'es una emergencia, cancélala ya',

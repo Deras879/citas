@@ -4,6 +4,7 @@ import {
   COMO_ESTABA,
   enRelativo,
   esSiA,
+  HABLA_DE_CANCELAR,
   LA_RETRASA,
   NO_TIENE_CODIGO,
   niegaLaAccion,
@@ -421,7 +422,14 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       const aviso = mas.length
         ? `Vamos de una en una: al terminar con esta, ${segun('dime', 'dígame')} otra vez el código de la siguiente.\n\n`
         : '';
-      return aviso + abrir(sesion, nueva, codigo, sinDecirlo);
+      // «Código …, ¿abrís los sábados?»: la duda que viene con el código también se contesta.
+      const informado = PREGUNTA.test(texto) ? dudas(texto, entendido) : [];
+      const sinSaber = entendido.peticiones.some((una) => una.clave === 'sin_dato');
+      const respuesta = abrir(sesion, nueva, codigo, sinDecirlo);
+      if (/[?¿]/.test(texto) && !pide && sinSaber && !informado.length && !nueva.que) {
+        informado.push(algoMas());
+      }
+      return aviso + [...informado, respuesta].join('\n\n');
     }
     if (mal) {
       sesion.gestion ??= { que: 'ver', dichos: [limpio] };
@@ -540,6 +548,16 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       gestion.espera = undefined;
       return `${laTuya}\n\n${segun('¿Quieres', '¿Quiere')} moverla o cancelarla?`;
     }
+    // «Cancélala y dame otra para los frenos» no es moverla: la nueva es para otra cosa.
+    const nuevaDeOtro = dichos.some(
+      (dicho) =>
+        HABLA_DE_CANCELAR.test(normalizar(dicho)) &&
+        nombrados(normalizar(dicho)).some((id) => id !== suya.cita.servicio.id),
+    );
+    if (que === 'mover' && nuevaDeOtro) {
+      gestion.que = 'cancelar';
+      return `Primero cancelamos esta y después ${segun('me pides', 'me pide')} la nueva.\n\n${repasar(gestion, suya)}`;
+    }
     if (que === 'cancelar') return repasar(gestion, suya);
     if (!servicioDe(suya.cita.servicio.id)) {
       return terminar(
@@ -604,7 +622,8 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       leido.fechas = [actual.fecha];
     }
 
-    const pregunta = PREGUNTA.test(texto);
+    // «No llego, ¿podemos retrasarla media hora?» lo pide, aunque sea preguntando.
+    const pregunta = PREGUNTA.test(texto) && queHacer(normalizar(mensaje)) !== 'mover';
     const cambios = apuntarCuando({
       espera: gestion.espera,
       cita: destino,
@@ -760,7 +779,8 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       return que ? `${sinDato}\n\n${repasar(gestion, suya)}` : sinDato;
     }
     if (pregunta && PREGUNTA_SI_YA.test(texto)) {
-      return que ? `${nadaHecho}\n\n${repasar(gestion, suya)}` : `${sigue}`;
+      const paso = que ? repasar(gestion, suya) : sigue;
+      return !que || paso.includes('Todavía no') ? paso : `${nadaHecho}\n\n${paso}`;
     }
 
     // Con varias, habla de otra: «no, la del viernes», «cancela las dos».
@@ -836,7 +856,10 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     const paso = repasar(gestion, suya);
     const partes = [...informado];
     if (!cambios.length && !informado.length) {
-      if (pregunta) partes.push(sinDato);
+      const insiste = accion === que && !/[?¿]/.test(texto);
+      if (insiste && gestion.espera === 'si') {
+        partes.push(`Para confirmarlo, ${segun('contesta', 'conteste')} solo «sí».`);
+      } else if (pregunta) partes.push(sinDato);
       else if (!paso.includes('Todavía no')) partes.push(nadaHecho);
     } else if (pregunta && claves.has('sin_dato') && !informado.length) partes.push(algoMas());
     return [...partes, ...cambios.filter(Boolean), paso].join('\n\n');
