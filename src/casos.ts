@@ -571,6 +571,49 @@ export const CASOS: Caso[] = [
     })),
   },
   {
+    nombre: 'sin-decir-cita',
+    titulo: 'Pedir un servicio sin decir «cita» y contestar con el día también reserva',
+    turnos: (ficha) => [
+      {
+        cliente: 'quiero una puesta a punto',
+        debe: ['Puesta a punto', /día/],
+        nunca: [/no puedo contestar/, CITA_HECHA],
+      },
+      {
+        cliente: 'el miércoles 3',
+        debe: ['miércoles 3 de febrero', /¿A qué hora/],
+        nunca: [/no puedo contestar|No he reservado/, CITA_HECHA],
+      },
+      { cliente: 'a las 10', debe: [/nombre/], nunca: [CITA_HECHA] },
+      { cliente: 'Ana Ruiz, 600000001', debe: [PIDE_EL_SI], nunca: [CITA_HECHA] },
+      {
+        cliente: 'sí, ¿puedo ir con mi hijo?',
+        debe: [/no puedo contestar/, ficha.contacto.telefono, PIDE_EL_SI],
+        nunca: [CITA_HECHA],
+      },
+      { cliente: 'sí', debe: ['Cita reservada'] },
+    ],
+    agenda: [{ servicio: 'Puesta a punto', fecha: '2027-02-03', hora: '10:00', ...ana }],
+  },
+  {
+    nombre: 'tras-la-oferta',
+    titulo: 'Si se pregunta por un servicio y luego se da el día, empieza la reserva',
+    turnos: () => [
+      { cliente: 'un pinchazo', nunca: [CITA_HECHA] },
+      {
+        cliente: 'el 10',
+        debe: ['miércoles 10 de febrero'],
+        nunca: [/no puedo contestar|No he reservado/, CITA_HECHA],
+      },
+      {
+        cliente: '¿sería posible el jueves?',
+        debe: ['jueves'],
+        nunca: [/no puedo contestar/, CITA_HECHA],
+      },
+      { cliente: 'mejor lo dejo', debe: [/no reservo nada/], nunca: [CITA_HECHA] },
+    ],
+  },
+  {
     nombre: 'cita-ajena',
     titulo: 'No enseña ni toca la cita de otra persona',
     ocupado: [{ servicio: 'pinchazo', fecha: MARTES, hora: '10:00' }],

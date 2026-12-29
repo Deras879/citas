@@ -79,6 +79,8 @@ Con las fechas dudosas el bot dice cuál ha entendido:
 
 Preguntar por las citas o los datos de otra persona se contesta con que no se puede, y no cambia nada de la propia. Una duda o un encargo que no están en la ficha («sí, ¿tenéis parking?», «necesito que me la traigáis a casa») se contestan, aunque sea para decir que no consta, y no reservan (`src/dudas.ts`).
 
+No hace falta decir «cita»: «quiero una puesta a punto» empieza la reserva. Si solo se pregunta por un servicio, el bot contesta y ofrece cita, y el día que se diga después cuenta para pedirla. Si el cliente nombra otro vehículo u otra cosa que no es lo que pone en `soloPara`, lo avisa antes de reservar.
+
 Las citas se reservan de una en una. Si se pide otra con una a medias («y otra más para el sábado»), el bot lo dice, termina la primera y sigue con la otra. Cada cita es para un solo servicio. Si se piden dos, el bot lo dice, reserva el primero y después recuerda el que falta.
 
 Las conversaciones se guardan en memoria: al reiniciar se pierde una reserva a medias, pero no las citas ya hechas.

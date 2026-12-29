@@ -299,7 +299,7 @@ export function leer(
     cada('(?<![\\d+])(?:\\+|\\()?\\d{2,4}\\)?(?:[\\s-]\\d{3,4}){2,3}(?!\\d)', guardar);
     // Cifra a cifra («6 0 0 1…») o con grupos raros («60 01 23 457»).
     cada(
-      '(?<![\\d+][\\s.-]?)(?:(?:\\+|00)34[\\s.-]?)?[6-9](?:[\\s.-]?\\d){8}(?![\\s.-]?\\d)',
+      '(?:(?<![\\d+][\\s.-]?)|(?<=(?:(?<!\\d)\\d{1,2}[:h]\\d{2}|\\blas? \\d{1,2}|\\b(?:el|dia) \\d{1,2}|(?:/|\\bdel? )\\d{4})\\s))(?:(?:\\+|00)34[\\s.-]?)?[6-9](?:[\\s.-]?\\d){8}(?![\\s.-]?\\d)',
       guardar,
     );
     const suyos = elegirEntre(original, telefonos, {
@@ -453,6 +453,22 @@ export function leer(
       (m) => diaYMes(m, Number(m[2]) || 1, numeroMes(m[3] ?? '')),
     );
 
+    // «El 29 de este mes» es de este, aunque la cita que hay sea de otro.
+    cada(
+      `(?:\\b${DIA},?\\s+)?(?:\\b(?:el|al|dia)\\s+)*\\b(\\d{1,2}) (?:de(?:l| este| el)?(?: mismo| presente)? mes)(?: actual| en curso)?\\b(?! (?:que|prox|sig))`,
+      (m) => {
+        const fecha = crearFecha(anoActual, mesActual, Number(m[2]));
+        if (!fecha) rara('Esa fecha no existe.');
+        else if (fecha < hoy) rara('Ese día ya ha pasado.');
+        else conDia(m, m[1], fecha);
+      },
+    );
+    cada(`\\b${DIA} de esta (?:misma )?semana\\b`, (m) => {
+      const fecha = sumarDias(hoy, indiceDia(m[1] ?? '') - diaSemana(hoy));
+      if (fecha < hoy) rara('Ese día ya ha pasado.');
+      else esElDia(m, fecha);
+    });
+
     /** «El 5» es el próximo día 5; «martes 5», el próximo que caiga en martes. */
     const soloDia = (m: RegExpMatchArray, dia: string | undefined, n: number) => {
       const posibles: string[] = [];
@@ -604,7 +620,7 @@ export function leer(
         )
           return false;
         const suelto =
-          /(?:^|[,.;] |\b(?:mejor|algo|poco|rato|justo|ser|hay|teneis|tienes|tienen|y|o|es|pero|si|no|vale) )$/;
+          /(?:^|[,.;] |\b(?:mejor|algo|nada|poco|rato|justo|ser|hay|teneis|tienes|tienen|y|o|es|pero|si|no|vale) )$/;
         if (/^(?:antes|despues)$/.test(m[1] ?? '') && !suelto.test(delante)) return false;
         if (negadoAntes(inicio) || negadoDespues(inicio + m[0].length)) return true;
         const luego = /tarde|despues/.test(m[1] ?? '');

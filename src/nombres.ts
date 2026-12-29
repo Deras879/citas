@@ -153,7 +153,7 @@ export function marcarNombres(
   { propias, loEspera }: Opciones,
 ): string {
   const palabras = enPalabras(mensaje);
-  const delModelo = palabrasDe(propuesto);
+  const delModelo = enPalabras(propuesto).map((una) => una.simple);
   const gritado = mensaje.toUpperCase() === mensaje;
   const ajena = (una: Palabra | undefined) =>
     !una || propias.has(una.simple) || NO_ES_NOMBRE.has(una.simple);
@@ -228,7 +228,8 @@ export function leerNombre(
   },
 ): Nombrado {
   const { propias, loEspera, propuesto, actual, pregunta, cambia, telefono, resto } = datos;
-  const suelta = palabrasDe(propuesto);
+  // Palabra a palabra, como en el mensaje: «O’Lea» y «Sáez-Gil» son una.
+  const suelta = enPalabras(propuesto).map((una) => una.simple);
   const texto = normalizar(mensaje);
   const palabras = enPalabras(mensaje);
   const desde = (i: number, presentado = false) => {
@@ -246,7 +247,8 @@ export function leerNombre(
     const antes = seguido.slice(0, (m.index ?? 0) + m[0].length).trim();
     const i = antes ? antes.split(' ').length : 0;
     // «Mi amiga, que se llama Eva»: se saltan las palabras de en medio.
-    const puentes = /^(?:que|se|llama|llamad[oa]|es|a|nombre|de|mi|mio|mia|hij[oa]|mujer|marido)$/;
+    const puentes =
+      /^(?:que|se|llama|llamad[oa]|es|son|a|nombre|de|mi|mio|mia|hij[oa]|mujer|marido)$/;
     let sitio = i;
     while (conPuentes && puentes.test(palabras[sitio]?.simple ?? '')) sitio++;
     // «Es para mi mujer. Mañana a las 10»: tras el punto ya se habla de otra cosa.
@@ -324,7 +326,7 @@ export function leerNombre(
       })();
   /** «Cambia el nombre de Ana Ruiz a Eva Sol», «no es Ana Ruiz, es Eva Sol». */
   const corregido = (() => {
-    const suyo = actual ? palabrasDe(actual) : [];
+    const suyo = enPalabras(actual ?? '').map((una) => una.simple);
     const dondeEsta = palabras.findIndex((_, i) =>
       suyo.every((una, j) => palabras[i + j]?.simple === una),
     );
@@ -362,6 +364,18 @@ export function leerNombre(
     : telefono || loEspera
       ? acabaBien(soy)
       : undefined;
+  // «Mi apellido es Rey» completa el nombre que ya había, o el que da ahí mismo.
+  const apellido = acabaBien(detrasDe(/\b(?:apellidos?|me apellido) /), true);
+  if (apellido) {
+    const base = (presentado ?? deSoy ?? actual ?? '').split(' ').filter(Boolean);
+    const conSegundo = /\bsegundo apellido\b/.test(texto);
+    if (base.length === 1 || (base.length && conSegundo)) {
+      return { nombre: [...base, apellido].join(' '), visto: apellido };
+    }
+    if (base.length === 2) return { nombre: `${base[0]} ${apellido}`, visto: apellido };
+    // «José Luis Gil»: no se sabe qué parte es el apellido viejo.
+    return { olvidar: base.length > 0, visto: apellido };
+  }
   const visto = delModelo ?? deOtro ?? presentado ?? deSoy;
   if (corregido) return { nombre: corregido, visto };
 
@@ -399,7 +413,9 @@ export function leerNombre(
   }
   if (!loEspera || cambia || /^no\b/.test(texto)) return { visto };
   // Se le ha pedido el nombre y contesta con él y poco más.
-  const quedan = palabrasDe(resto).filter((una) => !['telefono', 'movil', 'numero'].includes(una));
+  const quedan = enPalabras(resto)
+    .map((una) => una.simple)
+    .filter((una) => !['telefono', 'movil', 'numero'].includes(una));
   if (!quedan.length || quedan.length > MAXIMO_DE_PALABRAS) return {};
   const candidatos = palabras.flatMap(({ simple }, i) =>
     quedan.includes(simple) && (!NO_ES_NOMBRE.has(simple) || PUEDE_SER_APELLIDO.has(simple))
@@ -408,7 +424,7 @@ export function leerNombre(
   );
   const suelto = candidatos.find((uno) => {
     if (!uno) return false;
-    const suyas = palabrasDe(uno);
+    const suyas = enPalabras(uno).map((una) => una.simple);
     return quedan.every((una) => NO_ES_NOMBRE.has(una) || suyas.includes(una));
   });
   if (!suelto) return {};
@@ -421,7 +437,7 @@ export function leerNombre(
 export function sinNombres(mensaje: string, nombres: (string | undefined)[]): string {
   let limpio = mensaje;
   for (const nombre of nombres) {
-    const suyas = palabrasDe(nombre ?? '');
+    const suyas = enPalabras(nombre ?? '').map((una) => una.simple);
     if (!suyas.length) continue;
     const palabras = enPalabras(limpio);
     palabras.forEach((una, i) => {
@@ -448,7 +464,7 @@ export function hablaDeOtros(
   // «¿Quién viene mañana?», «¿quién tiene cita a las 12?». Ni «¿quién me atiende?».
   if (
     !/\b(?:con|para) quien\b|\bquien(?:es)? (?:me|nos|va es|viene es)\b|\btengo\b/.test(texto) &&
-    /\bquien(?:es)?\b[^.?]*\b(?:citas?|vienen?|vino|vendra|reserv\p{L}+|apuntad[oa]s?|cogid[oa]|(?:van?|hay|esta|estan) (?:el|manana|hoy|a las|esta|por la))\b/u.test(
+    /\bquien(?:es)?\b[^.?]*\b(?:citas?|tienen?|vienen?|vino|vendra|reserv\p{L}+|apuntad[oa]s?|cogid[oa]|(?:van?|hay|esta|estan) (?:el|manana|hoy|a las|esta|por la))\b/u.test(
       texto,
     )
   )
