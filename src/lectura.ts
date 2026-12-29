@@ -941,6 +941,17 @@ export function leer(
   }
 
   function leerPeriodos(): void {
+    // «El siguiente», «otro día», tras ver una lista: los que van detrás del último.
+    const ultimoVisto = ofrecidas.toSorted().at(-1);
+    if (espera === 'dia' && ultimoVisto && !fijada && !fechas.length && !lectura.periodo) {
+      cada(
+        '\\b(?:(?:el|los|al|a los) (?:dias? )?siguientes?|(?:el|los) (?:dias? )?de despues|otros? dias?|mas dias|mas adelante|(?:el|los) proximos?)\\b(?! (?:que|semanas?|mes))',
+        () => {
+          const desde = sumarDias(ultimoVisto, 1);
+          lectura.periodo = { desde, hasta: sumarDias(desde, 60) };
+        },
+      );
+    }
     const domingo = sumarDias(hoy, 6 - diaSemana(hoy));
     cada('\\bentre semana\\b', () => {
       lectura.rechazaDias.push(5, 6);

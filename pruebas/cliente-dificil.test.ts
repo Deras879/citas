@@ -463,10 +463,10 @@ test('21. siempre queda claro si hay cita y cuál', () => {
     const { di } = empezar();
     assert.match(
       di('Anula lo del jueves', { claves: [clave] }),
-      /no he cambiado ni cancelado nada/,
+      /no he cambiado ni cancelado nada/i,
     );
     for (const cortesia of ['saludo', 'despedida']) {
-      assert.match(di('¿Ya está?', { claves: [cortesia] }), /no he cambiado ni cancelado nada/);
+      assert.match(di('¿Ya está?', { claves: [cortesia] }), /no he cambiado ni cancelado nada/i);
     }
   }
   const { di } = empezar();

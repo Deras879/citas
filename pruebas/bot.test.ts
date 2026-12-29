@@ -245,7 +245,10 @@ test('si n8n no está o no contesta, quien escribe recibe el mismo aviso', async
   // El modelo falso acepta la conexión y calla: hace de n8n colgado.
   const mudo = await abrirServidor({
     ficha,
-    conversaciones: { contexto: () => ({ vez: 0, situacion: '', historial: [] }), turno: () => '' },
+    conversaciones: {
+      contexto: () => ({ vez: 0, situacion: '', historial: [], paraElModelo: '' }),
+      turno: () => '',
+    },
     webhook: `${falso.url}/mudo`,
     esperaMs: 300,
   });

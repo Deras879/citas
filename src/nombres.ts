@@ -92,8 +92,12 @@ function tirada(
   /** Una palabra corriente o del negocio que aquí es parte del nombre: «Raúl Amigo Nieto». */
   const esDelNombre = (i: number, una: Palabra, primera: boolean): boolean => {
     const detras = mensaje.slice(una.fin);
-    if (esNunca(una.simple) || SIGUE_HORA.test(detras)) return false;
     const siguiente = pegada(una, palabras[i + 1]);
+    // «Nadia El Amrani», pero no «Ana El Lunes».
+    if (una.tal === 'El' && !primera && esMayuscula(siguiente) && siguiente) {
+      return !NO_ES_NOMBRE.has(siguiente.simple);
+    }
+    if (esNunca(una.simple) || SIGUE_HORA.test(detras)) return false;
     const sigueElNombre =
       siguiente &&
       !esNunca(siguiente.simple) &&
@@ -202,6 +206,52 @@ export function marcarNombres(
   return marcado + mensaje.slice(hasta);
 }
 
+/** Lo que uno dice que es, y no cómo se llama: «soy nuevo aquí», «soy cliente vuestro». */
+const DESCRIBE =
+  /^(?:de|del|muy|mas|menos|algo|bastante|tan|un|una|uno|unos|el|la|los|las|quien|como|yo|otr[oa]|mism[oa]|mi|su|vuestr[oa]s?|client[ea]s?|clienta|nuev[oa]s?|vecin[oa]s?|soci[oa]s?|zurd[oa]|diestr[oa]|novat[oa]|principiante|torpe|ciclista|repartidora?|mensajer[oa]|autonom[oa]|estudiante|jubilad[oa]|pensionista|turista|extranjer[oa]|forane[oa]|mayor|menor|alt[oa]|baj[oa]|sord[oa]|cieg[oa]|duen[oa]|propietari[oa]|jef[ea]|encargad[oa]|emplead[oa]|trabajadora?|habitual|fiel|asidu[oa]|antigu[oa]|conocid[oa]|amig[oa]|familiar|padre|madre|hij[oa]|herman[oa]|marido|mujer|espos[oa]|novi[oa]|pareja|consciente|capaz|incapaz|flexible|puntual|impaciente|nervios[oa]|desastre|negad[oa]|mal[oa]|buen[oa]?|pesad[oa]|sincer[oa]|fan|alguien|nadie|parte)$/;
+/** Con esto empieza ya otra cosa: «soy de fuera y me llamo Ana». */
+const CORTA =
+  /^(?:y|e|pero|me|mi|mis|con|para|por|que|porque|quiero|tengo|necesito|telefono|movil|numero|tel|tlf|soy)$/;
+
+/**
+ * El mensaje sin lo que alguien cuenta de sí mismo tras un «soy». En minúsculas, además, solo es un
+ * nombre si el modelo también lo ve, y una palabra suelta no quita el nombre que ya había.
+ */
+function sinDescripcion(
+  mensaje: string,
+  delModelo: string[],
+  actual: string | undefined,
+): { limpio: string; quitadas: string[] } {
+  const palabras = enPalabras(mensaje);
+  const gritado = mensaje.toUpperCase() === mensaje;
+  let limpio = mensaje;
+  const quitadas: string[] = [];
+  palabras.forEach(({ simple }, i) => {
+    if (simple !== 'soy') return;
+    const frase: Palabra[] = [];
+    for (const una of palabras.slice(i + 1)) {
+      const anterior = frase.at(-1) ?? palabras[i];
+      if (!anterior || !/^\s+$/.test(mensaje.slice(anterior.fin, una.inicio))) break;
+      if (CORTA.test(una.simple)) break;
+      frase.push(una);
+    }
+    const [primera] = frase;
+    if (!primera) return;
+    const deUnSitio = /^del?$/.test(primera.simple);
+    const enMinuscula = gritado || !esMayuscula(primera);
+    const dudosa = !delModelo.includes(primera.simple) || (frase.length === 1 && Boolean(actual));
+    if (!enMinuscula || !(DESCRIBE.test(primera.simple) || dudosa)) return;
+    for (const una of frase) {
+      // «Soy cliente vuestro Ana Ruiz»: lo que va con mayúscula sí es el nombre.
+      if (esMayuscula(una) && !gritado && !deUnSitio) break;
+      limpio =
+        limpio.slice(0, una.inicio) + ' '.repeat(una.fin - una.inicio) + limpio.slice(una.fin);
+      quitadas.push(una.simple);
+    }
+  });
+  return { limpio, quitadas };
+}
+
 export type Nombrado = {
   nombre?: string;
   /** Lo que hay en el mensaje que es un nombre, valga o no para la cita. */
@@ -215,7 +265,7 @@ export type Nombrado = {
  * mensaje, y el apellido se lee de lo escrito aunque el modelo se lo deje.
  */
 export function leerNombre(
-  mensaje: string,
+  original: string,
   datos: Opciones & {
     propuesto: string;
     actual: string | undefined;
@@ -230,6 +280,7 @@ export function leerNombre(
   const { propias, loEspera, propuesto, actual, pregunta, cambia, telefono, resto } = datos;
   // Palabra a palabra, como en el mensaje: «O’Lea» y «Sáez-Gil» son una.
   const suelta = enPalabras(propuesto).map((una) => una.simple);
+  const { limpio: mensaje, quitadas } = sinDescripcion(original, suelta, actual);
   const texto = normalizar(mensaje);
   const palabras = enPalabras(mensaje);
   const desde = (i: number, presentado = false) => {
@@ -420,7 +471,7 @@ export function leerNombre(
   // Se le ha pedido el nombre y contesta con él y poco más.
   const quedan = enPalabras(resto)
     .map((una) => una.simple)
-    .filter((una) => !['telefono', 'movil', 'numero'].includes(una));
+    .filter((una) => !['telefono', 'movil', 'numero', ...quitadas].includes(una));
   if (!quedan.length || quedan.length > MAXIMO_DE_PALABRAS) return {};
   const candidatos = palabras.flatMap(({ simple }, i) =>
     quedan.includes(simple) && (!NO_ES_NOMBRE.has(simple) || PUEDE_SER_APELLIDO.has(simple))

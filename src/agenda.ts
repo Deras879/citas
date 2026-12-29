@@ -44,7 +44,12 @@ export type Aviso = {
 };
 
 /** Código con el que se maneja una cita y conversación desde la que se usa. */
-export type Llave = { codigo: string; conversacion: string };
+export type Llave = {
+  codigo: string;
+  conversacion: string;
+  /** Esa conversación ya abrió la cita con su código, así que no está probando suerte. */
+  abierta?: boolean;
+};
 
 type FilaCita = {
   id: number;
@@ -159,11 +164,11 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
   }
 
   /** La única puerta a una cita. Si no abre, dice lo mismo exista o no exista. */
-  function conCodigo({ codigo, conversacion }: Llave): FilaCita {
-    freno.comprobar(conversacion);
+  function conCodigo({ codigo, conversacion, abierta }: Llave): FilaCita {
+    if (!abierta) freno.comprobar(conversacion);
     const fila = buscar('huella', huellaDe(codigo));
     if (fila) return fila;
-    freno.apuntarFallo(conversacion);
+    if (!abierta) freno.apuntarFallo(conversacion);
     throw new Rechazo('codigo_incorrecto', 'Ese código no corresponde a ninguna cita.');
   }
 
@@ -200,16 +205,22 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
       .run(cita, tipo, ahora(), antes, despues);
   }
 
+  /** La cita que se está moviendo no le quita sitio a la hora nueva. */
+  const idDe = (codigo: string | undefined) =>
+    codigo === undefined ? 0 : (buscar('huella', huellaDe(codigo))?.id ?? 0);
+
   return {
-    horasLibres(idServicio: string, fecha: string): HorasLibres {
+    /** Con `moviendo`, el código de la cita que se quiere cambiar de hora. */
+    horasLibres(idServicio: string, fecha: string, moviendo?: string): HorasLibres {
       const servicio = servicioDe(idServicio);
+      const suya = idDe(moviendo);
       const horas: string[] = [];
       let pega = pegaDelDia(fecha);
       if (!pega) {
         for (const { abre, cierra } of tramosDe(ficha, fecha)) {
           for (let m = aMinutos(abre); m < aMinutos(cierra); m += PASO_MINUTOS) {
             const hora = aHora(m);
-            if (!pegaDeLaHora({ fecha, hora }, servicio.duracionMinutos)) horas.push(hora);
+            if (!pegaDeLaHora({ fecha, hora }, servicio.duracionMinutos, suya)) horas.push(hora);
           }
         }
         if (!horas.length) {
@@ -225,8 +236,8 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
     },
 
     /** Por qué no se puede reservar a esa hora, o nada si se puede. */
-    pega(idServicio: string, momento: Momento): Rechazo | null {
-      return pegaDeLaHora(momento, servicioDe(idServicio).duracionMinutos);
+    pega(idServicio: string, momento: Momento, moviendo?: string): Rechazo | null {
+      return pegaDeLaHora(momento, servicioDe(idServicio).duracionMinutos, idDe(moviendo));
     },
 
     /** El código solo se conoce aquí: después no hay forma de recuperarlo. */
