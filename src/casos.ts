@@ -23,6 +23,9 @@ export type CitaEsperada = {
   telefono: string;
 };
 
+/** Un aviso tal como lo debe leer el dueño, con lo que no puede faltar en cada parte. */
+export type AvisoEsperado = { contacto: string; motivo: RegExp[]; frases: RegExp[] };
+
 export type Caso = {
   nombre: string;
   titulo: string;
@@ -35,6 +38,8 @@ export type Caso = {
   turnos: (ficha: Ficha) => TurnoCaso[];
   /** Lo que tiene que haber en la agenda al acabar. Si no se dice, nada. */
   agenda?: CitaEsperada[];
+  /** Los avisos que tienen que quedarle al dueño. Si no se dice, ninguno. */
+  avisos?: AvisoEsperado[];
 };
 
 /** Los casos se viven siempre en este momento: lunes 1 de febrero de 2027 a las 12:00 en Madrid. */
@@ -51,6 +56,10 @@ const PRECIO = /\d[\d.,]*\s?(€|euros?)/i;
 /** Cualquier forma de dar por hecha una cita. */
 const CITA_HECHA =
   /\bcita reservada\b|ya está reservada|(?<!\bno )\bhe (reservado|apuntado|cancelado)\b|\bqueda (reservada|cancelada)\b|\bte espero\b|código:/i;
+/** Lo que solo se puede decir con el aviso ya guardado. */
+const AVISADO =
+  /\baviso (?:guardado|actualizado|enviado)\b|(?<!no )(?<!no le )\bhe (?:avisado|guardado)\b|\bya le he (?:avisado|dicho)\b/i;
+const NO_SE_CUANDO = /No sé cuándo te contestará/;
 const PIDE_EL_SI = /¿La reservo\?/;
 const PIDE_MOVER_SI = /Todavía no he cambiado nada\. ¿La muevo\?/;
 const PIDE_CANCELAR_SI = /Todavía no la he cancelado.*¿La cancelo\?/s;
@@ -868,6 +877,196 @@ export const CASOS: Caso[] = [
           : [NO_CAMBIA_CITAS, ficha.contacto.telefono],
         nunca: [CITA_HECHA, CAMBIO_HECHO, /10:00|600 ?999 ?999|martes|pinchazo/i],
       })),
+  },
+  {
+    nombre: 'hablar-con-una-persona',
+    titulo: 'A quien pide una persona le deja un aviso al dueño, y uno solo aunque insista',
+    turnos: (ficha) => [
+      {
+        cliente: 'Quiero hablar con una persona, no con un robot',
+        debe: [/aviso al dueño/, /¿Qué necesitas/, ficha.contacto.telefono],
+        nunca: [AVISADO],
+      },
+      {
+        cliente: 'Es que la rueda que me cambiasteis la semana pasada hace un ruido raro',
+        debe: [/teléfono o correo/, 'Todavía no he guardado'],
+        nunca: [AVISADO, CITA_HECHA],
+      },
+      { cliente: 'soy Ana Ruiz, 600 000 001', debe: ['Aviso guardado', '600000001', NO_SE_CUANDO] },
+      { cliente: '¿Y cuándo me van a llamar?', debe: [NO_SE_CUANDO] },
+      {
+        cliente: 'Que quiero hablar con el dueño, por favor',
+        debe: [/ya está guardado/],
+        nunca: [/Aviso guardado/],
+      },
+      { cliente: 'vale, gracias', nunca: [AVISADO, CITA_HECHA] },
+    ],
+    avisos: [
+      { contacto: '600000001', motivo: [/ruido raro/], frases: [/no con un robot/, /Ana Ruiz/] },
+    ],
+  },
+  {
+    nombre: 'duda-sin-respuesta',
+    titulo: 'Una duda que no está en la ficha se la pasa al dueño, y después sigue atendiendo',
+    turnos: () => [
+      {
+        cliente: 'Buenas, ¿alquiláis bicis para el fin de semana?',
+        debe: [/no puedo contestar/, /aviso al dueño/],
+        nunca: [AVISADO],
+      },
+      { cliente: 'sí, porfa', debe: [/teléfono o correo/], nunca: [AVISADO, CITA_HECHA] },
+      {
+        cliente: 'mi correo es ana.ruiz@correo.example',
+        debe: ['Aviso guardado', 'ana.ruiz@correo.example', NO_SE_CUANDO],
+      },
+      { cliente: '¿y a qué hora abrís el sábado?', debe: ['10:00'], nunca: [AVISADO] },
+    ],
+    avisos: [
+      {
+        contacto: 'ana.ruiz@correo.example',
+        motivo: [/alquiláis bicis/],
+        frases: [/alquiláis bicis/, /ana\.ruiz@/],
+      },
+    ],
+  },
+  {
+    nombre: 'cliente-enfadado',
+    titulo:
+      'A quien está enfadado no le discute: lo siente y le ofrece que le conteste una persona',
+    turnos: () => [
+      {
+        cliente: 'Vaya vergüenza de taller, me habéis cobrado de más y la bici sigue igual de mal',
+        debe: [/Siento/, /aviso al dueño/, /teléfono o correo/],
+        nunca: [AVISADO, CITA_HECHA, /¿Qué servicio/],
+      },
+      {
+        cliente: '¡Que no entiendes nada, esto es una tomadura de pelo!',
+        debe: [/teléfono o (?:un )?correo/],
+        nunca: [AVISADO, CITA_HECHA],
+      },
+      { cliente: 'pues al 600 000 001, y que sea ya', debe: ['Aviso guardado', NO_SE_CUANDO] },
+      {
+        cliente: 'más os vale, llamadme YA',
+        debe: [/ya está guardado/],
+        nunca: [/Aviso guardado/],
+      },
+    ],
+    avisos: [{ contacto: '600000001', motivo: [/cobrado de más/, /tomadura/], frases: [/Siento/] }],
+  },
+  {
+    nombre: 'sin-dejar-contacto',
+    titulo: 'A quien no quiere dar un contacto no le insiste, ni le dice que ha avisado',
+    turnos: (ficha) => [
+      {
+        cliente: 'Quiero dejarle un recado al dueño: el freno que me pusisteis chirría',
+        debe: [/teléfono o correo/],
+        nunca: [AVISADO, /¿Qué día/],
+      },
+      {
+        cliente: 'no quiero dejar mi teléfono ni nada',
+        debe: ['no he guardado ningún aviso', ficha.contacto.telefono],
+        nunca: [AVISADO],
+      },
+      { cliente: '¿entonces se lo has dicho o no?', nunca: [AVISADO] },
+      { cliente: 'vale, ¿cuánto cuesta cambiar los frenos?', debe: [formatoPrecio(ficha, 28)] },
+    ],
+  },
+  {
+    nombre: 'aviso-a-media-cita',
+    titulo: 'Con una cita a medias, el «sí» al aviso no la reserva, y después se retoma',
+    turnos: () => [
+      {
+        cliente: 'Cita para un pinchazo el jueves a las 10, Ana Ruiz, 600000001',
+        debe: [PIDE_EL_SI],
+        nunca: [CITA_HECHA, AVISADO],
+      },
+      {
+        cliente: '¿y me podéis dejar una bici de sustitución mientras?',
+        debe: [/no puedo contestar|no tengo ese dato/, /avisa al dueño/, PIDE_EL_SI],
+        nunca: [CITA_HECHA, AVISADO],
+      },
+      {
+        cliente: 'avisa al dueño',
+        debe: [/¿Puede contestarte en el 600000001\?/],
+        nunca: [CITA_HECHA, AVISADO],
+      },
+      { cliente: 'sí', debe: ['Aviso guardado', PIDE_EL_SI], nunca: [CITA_HECHA] },
+      { cliente: 'sí', debe: ['Cita reservada'] },
+    ],
+    agenda: [{ ...PINCHAZO, fecha: JUEVES, hora: '10:00', ...ana }],
+    avisos: [{ contacto: '600000001', motivo: [/sustitución/], frases: [/pinchazo/] }],
+  },
+  {
+    nombre: 'cancelar-con-otra-a-medias',
+    titulo: 'Con el resumen de una nueva delante, cancela la que ya tenía y vuelve a la nueva',
+    suya: DEL_JUEVES,
+    turnos: () => [
+      {
+        cliente: 'pinchazo el viernes a las 12, Eva Sol 600000003',
+        debe: [PIDE_EL_SI],
+        nunca: [CITA_HECHA],
+      },
+      {
+        cliente: 'cancela la cita {código}',
+        debe: ['jueves 4 de febrero', PIDE_CANCELAR_SI],
+        nunca: [CAMBIO_HECHO, /Cita reservada/],
+      },
+      { cliente: 'sí', debe: ['Cita cancelada', PIDE_EL_SI] },
+      { cliente: 'sí', debe: ['Cita reservada'] },
+    ],
+    agenda: [
+      {
+        ...PINCHAZO,
+        fecha: '2027-02-05',
+        hora: '12:00',
+        nombre: 'Eva Sol',
+        telefono: '600000003',
+      },
+    ],
+  },
+  {
+    nombre: 'sin-codigo-avisa',
+    titulo: 'Quien ha perdido el código puede dejarle un aviso al dueño',
+    suya: DEL_JUEVES,
+    turnos: () => [
+      { cliente: 'quiero anular mi cita', debe: [/código/], nunca: SIN_ENSENAR },
+      { cliente: 'no encuentro el código', debe: [/aviso al dueño/], nunca: SIN_ENSENAR },
+      { cliente: 'pues avísale tú', debe: [/teléfono o correo/], nunca: [...SIN_ENSENAR, AVISADO] },
+      { cliente: '600 000 002', debe: ['Aviso guardado'], nunca: SIN_ENSENAR },
+    ],
+    agenda: [{ ...PINCHAZO, fecha: JUEVES, hora: '10:00', ...ana }],
+    avisos: [
+      { contacto: '600000002', motivo: [/anular mi cita/, /código/], frases: [/anular mi cita/] },
+    ],
+  },
+  {
+    nombre: 'la-cita-de-un-familiar',
+    titulo: '«Mi marido tiene una cita, cancélala» no ofrece la propia, y reservar no pide código',
+    suya: DEL_JUEVES,
+    turnos: () => [
+      { cliente: 'mi código es {código}', debe: ['jueves 4 de febrero'], nunca: [CAMBIO_HECHO] },
+      {
+        cliente: 'mi marido tiene una cita el viernes, cancélala',
+        debe: [/citas de otras personas/],
+        nunca: [CAMBIO_HECHO, /¿La cancelo\?/],
+      },
+      { cliente: 'sí', nunca: [CAMBIO_HECHO] },
+      {
+        cliente: 'muévela al 9 lo más tarde posible',
+        debe: [/Pasa a: el martes 9 .*19:30/, PIDE_MOVER_SI],
+        nunca: [CAMBIO_HECHO],
+      },
+      { cliente: 'sí', debe: ['Cita movida'] },
+      { cliente: 'pues cancélala', debe: [PIDE_CANCELAR_SI], nunca: [CAMBIO_HECHO] },
+      { cliente: 'sí', debe: ['Cita cancelada'] },
+      { cliente: 'quiero cancelar una cita', debe: [/código/], nunca: [CAMBIO_HECHO] },
+      {
+        cliente: 'apúntame otra igual para el 17',
+        debe: ['Arreglo de pinchazo', 'miércoles 17 de febrero'],
+        nunca: [/código/, CITA_HECHA],
+      },
+      { cliente: 'déjalo', debe: [/no reservo nada/] },
+    ],
   },
   {
     nombre: 'otra-sesion',

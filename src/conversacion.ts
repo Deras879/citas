@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Agenda, Cita, HorasLibres } from './agenda.ts';
+import { crearAvisos, type EstadoAviso, pideAviso, sinAvisos, type TurnoAviso } from './avisos.ts';
 import {
   CAMBIA_CUANDO,
   COMO_ESTABA,
@@ -37,7 +38,14 @@ import {
   type Rango,
   sumarDias,
 } from './lectura.ts';
-import { hablaDeOtros, leerNombre, marcarNombres, type Nombrado, sinNombres } from './nombres.ts';
+import {
+  esDeOtro,
+  hablaDeOtros,
+  leerNombre,
+  marcarNombres,
+  type Nombrado,
+  sinNombres,
+} from './nombres.ts';
 import { Rechazo } from './rechazo.ts';
 import { MES } from './reescribir.ts';
 import { ACCIONES, crearTemas, formatoFecha, formatoPrecio, textoAbre } from './temas.ts';
@@ -127,6 +135,8 @@ type Gestion = {
 type NoPuede = { fechas: string[]; horas: string[]; dias: number[] };
 
 type Sesion = {
+  /** El aviso al dueño y lo último que se ha hablado. */
+  aviso: EstadoAviso;
   /** Con la que se la conoce. La agenda cuenta por ella los códigos equivocados. */
   clave: string;
   vez: number;
@@ -142,6 +152,8 @@ type Sesion = {
   gestion?: Gestion;
   /** La última que ha cancelado aquí. */
   cancelada?: Cita;
+  /** El turno en que contó que la cita de la que habla es de otra persona. */
+  citaAjena?: number;
   /** Lo que rechazó al pedir la anterior vale también para la siguiente. */
   noPuede?: NoPuede;
   /** Último servicio por el que preguntó, para el «vale, resérvamelo». */
@@ -300,6 +312,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
   function sesionDe(clave: string): Sesion {
     const sesion = sesiones.get(clave) ?? {
       clave,
+      aviso: sinAvisos(),
       vez: 0,
       historial: [],
       porReservar: [],
@@ -333,6 +346,11 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       si: 'si confirma los datos de la cita',
       cambio: 'qué quiere cambiar de la cita',
     };
+    if (sesion.aviso.curso?.pedido) {
+      const pregunta = sesion.aviso.curso.espera === 'motivo' ? 'qué necesita y ' : '';
+      const situacion = `Va a dejarle un aviso al dueño. Se le acaba de preguntar ${pregunta}en qué teléfono o correo contestarle.`;
+      return { vez, situacion, historial, paraElModelo };
+    }
     if (gestion) {
       const que = { ver: 'consultarla', mover: 'moverla', cancelar: 'cancelarla' };
       let situacion = `Ya tiene una cita y quiere ${gestion.que ? que[gestion.que] : 'moverla o cancelarla'}.`;
@@ -359,12 +377,27 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     const sesion = sesionDe(clave);
     const entendido = corregirAveria(sesion, mensaje, dado.entendido);
     const leidos = leerCodigos(mensaje, esperaCodigo(sesion));
-    const alDia = vez === sesion.vez;
+    const aMedias = Boolean(sesion.aviso.curso?.pedido);
+    const alDia = vez === sesion.vez && !aMedias;
+    // Reservar pide además que lo último que se le ha enseñado sea ese resumen, y no el de mover o
+    // cancelar otra ni la pregunta de un aviso. El de la gestión se olvida solo si no se repite.
+    const enPantalla = sesion.espera !== 'si' || /¿La reservo\?/.test(sesion.aviso.ultima ?? '');
     ponerAlDia(sesion);
     const pendiente = loPendiente(sesion.gestion);
-    const respuesta =
-      gestionar(sesion, leidos, entendido, alDia) ??
-      contestar(sesion, leidos.limpio, entendido, alDia);
+    if (esDeOtro(leidos.limpio, { propias, suyos: nombresSuyos(sesion) })) {
+      sesion.citaAjena = sesion.vez;
+    }
+    const { aviso } = sesion;
+    avisos.guardarFrase(aviso, 'cliente', leidos.limpio);
+    const paraElAviso = turnoDelAviso(sesion, mensaje, leidos, entendido, vez === sesion.vez);
+    const respuesta = avisos.ofrecer(
+      paraElAviso,
+      avisos.atender(paraElAviso) ??
+        gestionar(sesion, leidos, entendido, alDia) ??
+        contestar(sesion, leidos.limpio, entendido, alDia && enPantalla),
+      aMedias,
+    );
+    avisos.guardarFrase(aviso, 'bot', respuesta);
     const { gestion } = sesion;
     if (gestion?.espera === 'si') {
       // Un «sí» contesta a lo que se tiene delante. Si esta respuesta no lo ha repetido, ya no hay
@@ -396,6 +429,88 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     const { fecha, hora } = enNegocio(ahora());
     return `${cita.fecha} ${cita.hora}` <= `${fecha} ${hora}`;
   };
+
+  /** Lo que el aviso al dueño necesita saber de este mensaje y de lo que hay a medias. */
+  function turnoDelAviso(
+    sesion: Sesion,
+    mensaje: string,
+    { codigos, mal, limpio }: CodigosLeidos,
+    entendido: Entendido,
+    alDia: boolean,
+  ): TurnoAviso {
+    const { borrador, gestion, hecha } = sesion;
+    const texto = normalizar(limpio);
+    const traeCodigo = codigos.length > 0 || mal;
+    const { fechas, horas, periodo, rango } = leer(limpio, { hoy: hoy() });
+    const deLaFicha =
+      PREGUNTA.test(texto) &&
+      (PRECIO.test(texto) || DEL_TEXTO.some(([, patron]) => patron.test(texto))) &&
+      !pideAviso(limpio);
+    const pideOtraCosa =
+      traeCodigo ||
+      deLaFicha ||
+      (queHacer(texto) !== undefined && !cuentaUnaAveria(texto)) ||
+      [RESERVA, QUIERE_HUECO, QUIERE_UNA].some((patron) => patron.test(texto));
+    // Solo si se presenta: «me atendió Miguel» no es quien escribe.
+    const sePresenta =
+      /\b(?:soy|me llamo|nombre)\b/.test(texto) || sesion.aviso.curso?.espera === 'contacto';
+    const nombre = sePresenta
+      ? leerNombre(limpio, {
+          propias,
+          loEspera: false,
+          propuesto: entendido.nombre,
+          actual: undefined,
+          pregunta: PREGUNTA.test(texto),
+          cambia: false,
+          telefono: true,
+          conServicio: true,
+          aMedias: false,
+          resto: '',
+        }).nombre
+      : undefined;
+    return {
+      conversacion: sesion.clave,
+      estado: sesion.aviso,
+      vez: sesion.vez,
+      alDia,
+      mensaje,
+      limpio,
+      claves: new Set(entendido.peticiones.map((una) => una.clave)),
+      nombre,
+      pideOtraCosa,
+      traeCodigo,
+      traeDatos: Boolean(
+        traeCodigo ||
+          fechas.length ||
+          horas.length ||
+          periodo ||
+          rango ||
+          nombrados(texto).length ||
+          // Se le ha pedido el nombre y el teléfono de la cita, y los está dando.
+          (borrador && sesion.espera === 'datos' && entendido.nombre),
+      ),
+      libre: !borrador && (!gestion || esperaCodigo(sesion)),
+      conocido: {
+        telefono: hecha?.cita.telefono ?? borrador?.telefono,
+        nombre: hecha?.cita.nombre ?? borrador?.nombre,
+      },
+      dichos: esperaCodigo(sesion) ? (gestion?.dichos.slice(-2) ?? []) : [],
+      retomar: () => retomar(sesion),
+    };
+  }
+
+  /** Lo que había a medias cuando se habló del aviso. Sin su código, de la cita ya no hay nada. */
+  function retomar(sesion: Sesion): string {
+    const { gestion } = sesion;
+    if (gestion?.suya && gestion.que) return `\n\n${repasar(gestion, gestion.suya)}`;
+    if (gestion?.suya) return '';
+    return terminar(sesion, '');
+  }
+
+  const nombresSuyos = (sesion: Sesion) => conocidas(sesion).map((una) => una.cita.nombre);
+  /** «Mi marido tiene una cita el viernes» y, en el mensaje siguiente, «cancélala». */
+  const sigueSiendoDeOtro = (sesion: Sesion, texto: string) =>
+    sesion.citaAjena === sesion.vez - 1 && !/\b(?:la mia|mi (?:cita|reserva))\b/.test(texto);
 
   /** Lo que se dice de una cita sale de la agenda: otra conversación con su código pudo cambiarla. */
   function ponerAlDia(sesion: Sesion): void {
@@ -731,7 +846,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     // «A las 25:00»: si dice una hora y no se entiende, no se le pone otra sin avisar.
     const horaRara =
       !daHora &&
-      /\ba las? (?!mism|vez|tarde|semana|cita|manana|hora)\S|\b\d{1,2}(?:[:.h]\d*)?(?![\d/])/.test(
+      /\ba las? (?!mism|vez|tarde|semana|cita|manana|hora)\S|\b\d{1,2}(?:[:.h]\d*)?(?![\d/])|\b(?:tardecit\p{L}*|tarde|tempran\p{L}*|(?<!hasta )pront(?:o|it\p{L}*)|ultim[oa])\b(?! posible)/u.test(
         leido.resto.replace(/\(codigo\)/g, ''),
       );
     if (horaRara) {
@@ -802,6 +917,25 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     return (RESERVA.test(texto) || (reserva && !pide)) && nombrados(texto).length > 0;
   }
 
+  /**
+   * Mientras se espera el código: «ponme otra el viernes», «resérvame el 17». Al mover una, «ponme el
+   * viernes» es adónde va, así que hace falta que diga «otra».
+   */
+  function pideOtraSinNombrarla(texto: string, mensaje: string, { que, cual }: Gestion): boolean {
+    if (/mover|cancelar/.test(queHacer(texto) ?? '') || OTRO_DATO.test(texto)) return false;
+    if (/\b(?:en vez|en lugar|mejor)\b/.test(texto)) return false;
+    if (/\b(?:quiero|necesito|dame|ponme|hazme) otra[.!]*$/.test(texto)) return true;
+    const otra = OTRA_MAS.test(texto);
+    if (OTRA_APARTE.test(mensaje) || (RESERVA.test(texto) && otra)) return true;
+    const { fechas, horas, periodo } = leer(texto, { hoy: hoy() });
+    const cuando = fechas.length || horas.length || periodo;
+    return !cual && que !== 'mover' && RESERVA.test(texto) && Boolean(cuando);
+  }
+  const pidiendoCita = (entendido: Entendido): Entendido => ({
+    ...entendido,
+    peticiones: [{ pide: '', clave: 'reservar' }],
+  });
+
   const codigoNombrado = (texto: string) => /\bcodigos?\b/.test(texto);
 
   /** Falta saber qué cita es: se espera su código o que diga cuál de las suyas. */
@@ -822,13 +956,17 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       sesion.gestion = undefined;
       return undefined;
     }
+    // «Apúntame otra igual para el 17», sin decir «cita» ni para qué: reservar no pide ningún código.
+    if (pideOtraSinNombrarla(texto, mensaje, gestion)) {
+      sesion.gestion = undefined;
+      return contestar(sesion, mensaje, pidiendoCita(entendido), false);
+    }
     if (!accion && !codigoNombrado(texto) && NO_TIENE_CITA.test(texto)) {
       sesion.gestion = undefined;
-      const nueva = { ...entendido, peticiones: [{ pide: '', clave: 'reservar' }] };
-      return contestar(sesion, mensaje, nueva, false);
+      return contestar(sesion, mensaje, pidiendoCita(entendido), false);
     }
-    const suyos = conocidas(sesion).map((una) => una.cita.nombre);
-    if (hablaDeOtros(mensaje, { propias, suyos, toca: accion })) {
+    const deOtro = accion && sigueSiendoDeOtro(sesion, texto);
+    if (deOtro || hablaDeOtros(mensaje, { propias, suyos: nombresSuyos(sesion), toca: accion })) {
       gestion.cual = false;
       return deOtros();
     }
@@ -878,11 +1016,12 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     const { que } = gestion;
     const pide = queHacer(texto, true);
     const accion = pide === 'mover' || pide === 'cancelar' ? pide : undefined;
-    const suyos = conocidas(sesion).map((una) => una.cita.nombre);
+    const suyos = nombresSuyos(sesion);
+    const deOtro = accion && sigueSiendoDeOtro(sesion, texto);
     const sigue = `${segun('Tu', 'Su')} cita sigue como estaba: ${enUnaFrase(suya.cita)}.`;
     const nadaHecho = `Todavía no ${que === 'cancelar' ? 'la he cancelado' : 'he cambiado nada'}.`;
 
-    if (hablaDeOtros(mensaje, { propias, suyos, toca: Boolean(queHacer(texto)) })) {
+    if (deOtro || hablaDeOtros(mensaje, { propias, suyos, toca: Boolean(queHacer(texto)) })) {
       if (!que) return deOtros();
       // «Cancela la de Leo», con la propia delante: no es la propia la que quiere cancelar.
       if (queHacer(texto)) return terminar(sesion, `${deOtros()}\n\n${sigue}`);
@@ -1235,11 +1374,9 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     const tocaCita = quePide === 'mover' || quePide === 'cancelar';
 
     // Lo de los demás ni se cuenta ni cambia la cita propia, lo entienda el modelo como lo entienda.
-    const suyos = [
-      borrador?.nombre ?? '',
-      ...[...sesion.anteriores, ...(hecha ? [hecha] : [])].map((una) => una.cita.nombre),
-    ];
-    if (hablaDeOtros(mensaje, { propias, suyos, toca: tocaCita || quePide === 'ver' })) {
+    const suyos = [borrador?.nombre ?? '', ...nombresSuyos(sesion)];
+    const deOtro = tocaCita && !borrador && sigueSiendoDeOtro(sesion, texto);
+    if (deOtro || hablaDeOtros(mensaje, { propias, suyos, toca: tocaCita || quePide === 'ver' })) {
       if (borrador) return `${deOtros()}\n\n${pasoSiguiente(sesion, borrador)}`;
       if (hecha && !tocaCita) return `${yaReservada(sesion, hecha)}\n\n${soloLaDeAqui()}`;
       sesion.gestion = { que: tocaCita ? quePide : 'ver', dichos: [mensaje] };
@@ -1446,7 +1583,12 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
         horas: [],
         siNo: [],
         noPuede: nada(),
-        servicio: pidePeroNo,
+        // «Otra igual», tras cancelar la que tenía.
+        servicio:
+          pidePeroNo ??
+          (/\botra (?:igual|mas|como)\b|\bla misma\b/.test(texto)
+            ? servicioDe(sesion.cancelada?.servicio.id)?.id
+            : undefined),
         ...datosDeAntes(hecha?.cita ?? sesion.cancelada),
       };
     const tenia = { nombre: borrador?.nombre, telefono: borrador?.telefono };
@@ -2532,6 +2674,20 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     hecha
       ? `${segun('Tu', 'Su')} cita sigue siendo el ${dia(hecha.cita.fecha)} a las ${hecha.cita.hora}.`
       : `No he reservado ninguna cita. Si ${segun('quieres', 'quiere')} una, ${segun('dime', 'dígame')} para qué servicio y qué día.`;
+
+  const avisos = crearAvisos({
+    ficha,
+    agenda,
+    hoy,
+    noPuedo: [
+      sinDato,
+      algoMas(),
+      sinElCodigo(),
+      sinCodigo(),
+      soloDiaYHora(),
+      'Ese servicio no está entre los que ofrecemos.',
+    ],
+  });
 
   return { contexto, turno };
 }

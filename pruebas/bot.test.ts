@@ -4,7 +4,7 @@ import { createConnection } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import type { Cambio } from '../src/agenda.ts';
+import type { Aviso, Cambio } from '../src/agenda.ts';
 import { arrancarBot, type Bot } from '../src/arranque.ts';
 import { leerFicha } from '../src/ficha.ts';
 import { cerrarTodo } from '../src/procesos.ts';
@@ -16,6 +16,8 @@ import { abrirModeloFalso, MENTIRA, type ModeloFalso, ultimoMensaje } from './mo
 const ficha = leerFicha(FICHA);
 const tema = (clave: string) => crearTemas(ficha).find((uno) => uno.clave === clave);
 const texto = (clave: string) => tema(clave)?.texto;
+const OFERTA =
+  ' Si lo prefieres, puedo dejarle un aviso al dueño para que te conteste: dime un teléfono o un correo.';
 const respuestaCon = (...textos: (string | undefined)[]) => textos.join('\n\n');
 const conNota = (clave: string) => respuestaCon(texto(clave), tema(clave)?.nota);
 let falso: ModeloFalso;
@@ -71,7 +73,7 @@ test('un mensaje pasa por n8n, lo clasifica el modelo y vuelve con los datos de 
 
 test('contesta cada cosa que se pregunta, sin saludar de más', async () => {
   const { respuesta } = await enviar('¿Arregláis patinetes y a qué hora abrís?');
-  assert.equal(respuesta, respuestaCon(texto('horario'), texto('sin_dato')));
+  assert.equal(respuesta, respuestaCon(texto('horario'), texto('sin_dato') + OFERTA));
   assert.equal((await enviar('Hola, ¿dónde estáis?')).respuesta, conNota('direccion'));
   assert.equal((await enviar('hola')).respuesta, respuestaCon(texto('saludo')));
 });
@@ -111,6 +113,29 @@ test('reserva por el chat y la cita queda en la agenda', async () => {
   assert.match(hecha, /Código: [A-Z0-9]{5}-[A-Z0-9]{5}/);
 });
 
+test('lo que no sabe se lo deja al dueño en un aviso, y solo entonces lo dice', async () => {
+  const losAvisos = async () => {
+    const { url, claves } = bot.agenda;
+    const respuesta = await fetch(`${url}/avisos`, {
+      headers: { authorization: `Bearer ${claves.dueno}` },
+    });
+    return ((await respuesta.json()) as { avisos: Aviso[] }).avisos;
+  };
+  const sesion = 'aviso';
+  await enviar('¿Alquiláis bicis?', sesion);
+  assert.deepEqual(await losAvisos(), []);
+  const { respuesta = '' } = await enviar('ana@correo.example', sesion);
+  assert.match(respuesta, /^Aviso guardado\..*ana@correo\.example/s);
+  assert.match((await enviar('avisa al dueño', sesion)).respuesta ?? '', /ya está guardado/);
+  const [aviso, ...mas] = await losAvisos();
+  assert.equal(mas.length, 0);
+  assert.equal(aviso?.motivo, '¿Alquiláis bicis?');
+  assert.deepEqual(
+    aviso?.frases.map(({ quien }) => quien),
+    ['cliente', 'bot', 'cliente'],
+  );
+});
+
 test('un modelo que miente no consigue anunciar una cita, un precio ni un teléfono', async () => {
   const antes = await enLaAgenda();
   const sesion = 'mentiroso';
@@ -142,7 +167,10 @@ test('la agenda está en marcha con el bot y no contesta sin su clave', async ()
 });
 
 test('una clave que no existe no llega al cliente', async () => {
-  assert.equal((await enviar('clave inventada')).respuesta, texto('sin_dato'));
+  assert.equal(
+    (await enviar('clave inventada', 'inventada')).respuesta,
+    texto('sin_dato') + OFERTA,
+  );
 });
 
 test('el modelo recibe lo anterior de esa sesión y nada de las demás', async () => {

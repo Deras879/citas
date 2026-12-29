@@ -195,9 +195,9 @@ test('una fecha disparatada no hace fallar la API', async () => {
 });
 
 test('los avisos los deja el flujo y los lee el dueño', async () => {
-  const aviso = { contacto: '600 000 003', texto: '¿Arregláis patinetes?' };
+  const aviso = { contacto: '600 000 003', motivo: '¿Arregláis patinetes?' };
   assert.equal((await llamar('/avisos', aviso)).estado, 201);
   const { datos } = await llamar('/avisos', undefined, claves.dueno);
-  assert.equal(datos.avisos[0].texto, aviso.texto);
+  assert.equal(datos.avisos[0].motivo, aviso.motivo);
   assert.deepEqual(datos.avisos[0].cuando, { fecha: '2027-02-01', hora: '12:00' });
 });

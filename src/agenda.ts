@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { abrirBase, deUnaVez } from './base.ts';
 import { crearCodigo, crearFreno, huellaDe } from './codigos.ts';
 import type { Ficha } from './ficha.ts';
@@ -8,6 +9,8 @@ import { type Motivo, Rechazo } from './rechazo.ts';
 const PASO_MINUTOS = 15;
 /** Más allá no se dan citas: una fecha así suele ser un error, y la ficha no sabe qué se cerrará. */
 const ANTELACION_DIAS = 365;
+/** Lo que cabe en un aviso al que se le va añadiendo. */
+const LARGO_DEL_MOTIVO = 4000;
 
 export type Cita = Momento & {
   servicio: { id: string; nombre: string };
@@ -40,7 +43,19 @@ export type Aviso = {
   cuando: Momento;
   nombre: string | null;
   contacto: string;
-  texto: string;
+  /** Lo que necesita, con sus palabras. */
+  motivo: string;
+  /** Lo último que se habló, para no tener que volver a preguntar. */
+  frases: Frase[];
+};
+export type Frase = { quien: 'cliente' | 'bot'; texto: string };
+type AvisoNuevo = {
+  nombre?: string;
+  contacto: string;
+  motivo: string;
+  frases?: Frase[];
+  /** Cada conversación tiene un solo aviso: lo que se añada después se suma al que ya hay. */
+  conversacion?: string;
 };
 
 /** Código con el que se maneja una cita y conversación desde la que se usa. */
@@ -338,17 +353,48 @@ export function abrirAgenda({ ficha, archivo, ahora = Date.now }: Opciones) {
       }));
     },
 
-    dejarAviso(aviso: { nombre?: string; contacto: string; texto: string }): void {
-      base
-        .prepare('INSERT INTO avisos (cuando, nombre, contacto, texto) VALUES (?, ?, ?, ?)')
-        .run(ahora(), aviso.nombre ?? null, aviso.contacto, aviso.texto);
+    dejarAviso({ nombre, contacto, motivo, frases = [], conversacion }: AvisoNuevo): void {
+      const suya = conversacion && createHash('sha256').update(conversacion).digest('hex');
+      deUnaVez(base, () => {
+        const previo = suya
+          ? (base.prepare('SELECT id, motivo FROM avisos WHERE conversacion = ?').get(suya) as
+              | { id: number; motivo: string }
+              | undefined)
+          : undefined;
+        const lineas = new Set([...(previo?.motivo.split('\n') ?? []), ...motivo.split('\n')]);
+        const todo = [...lineas].join('\n').slice(-LARGO_DEL_MOTIVO);
+        const datos = [ahora(), nombre ?? null, contacto, todo, JSON.stringify(frases)] as const;
+        if (previo) {
+          base
+            .prepare(
+              `UPDATE avisos SET cuando = ?, nombre = coalesce(?, nombre), contacto = ?, motivo = ?,
+               frases = ? WHERE id = ?`,
+            )
+            .run(...datos, previo.id);
+        } else {
+          base
+            .prepare(
+              `INSERT INTO avisos (cuando, nombre, contacto, motivo, frases, conversacion)
+               VALUES (?, ?, ?, ?, ?, ?)`,
+            )
+            .run(...datos, suya ?? null);
+        }
+      });
     },
 
+    /** Primero lo último que se ha dejado o añadido. */
     avisos(): Aviso[] {
       const filas = base
-        .prepare('SELECT id, cuando, nombre, contacto, texto FROM avisos ORDER BY id DESC')
-        .all() as (Omit<Aviso, 'cuando'> & { cuando: number })[];
-      return filas.map((fila) => ({ ...fila, cuando: enNegocio(fila.cuando) }));
+        .prepare(
+          `SELECT id, cuando, nombre, contacto, motivo, frases FROM avisos
+           ORDER BY avisos.cuando DESC, id DESC`,
+        )
+        .all() as (Omit<Aviso, 'cuando' | 'frases'> & { cuando: number; frases: string })[];
+      return filas.map((fila) => ({
+        ...fila,
+        cuando: enNegocio(fila.cuando),
+        frases: JSON.parse(fila.frases) as Frase[],
+      }));
     },
 
     cerrar(): void {

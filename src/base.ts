@@ -1,8 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import { ErrorDeUso } from './ficha.ts';
 
-const VERSION_ESQUEMA = 1;
-const ESQUEMA = `
+/** Lo que lleva a cada versión desde la anterior. Las ya publicadas no se tocan: se añade otra. */
+const VERSIONES = [
+  `
   CREATE TABLE clientes (
     id INTEGER PRIMARY KEY,
     nombre TEXT NOT NULL,
@@ -38,9 +39,18 @@ const ESQUEMA = `
     contacto TEXT NOT NULL,
     texto TEXT NOT NULL
   ) STRICT;
-`;
+  `,
+  // Un aviso por conversación, con lo último que se habló.
+  `
+  ALTER TABLE avisos RENAME COLUMN texto TO motivo;
+  ALTER TABLE avisos ADD COLUMN frases TEXT NOT NULL DEFAULT '[]';
+  -- La huella: con la conversación misma se podría seguir hablando en ella.
+  ALTER TABLE avisos ADD COLUMN conversacion TEXT;
+  CREATE UNIQUE INDEX avisos_por_conversacion ON avisos (conversacion);
+  `,
+];
 
-/** Abre el archivo de la agenda y crea las tablas si es nuevo. */
+/** Abre el archivo de la agenda y crea o pone al día sus tablas. */
 export function abrirBase(archivo: string): DatabaseSync {
   let base: DatabaseSync | undefined;
   try {
@@ -50,10 +60,11 @@ export function abrirBase(archivo: string): DatabaseSync {
     const { user_version: version } = base.prepare('PRAGMA user_version').get() as {
       user_version: number;
     };
-    if (version > VERSION_ESQUEMA) {
+    if (version > VERSIONES.length) {
       throw new Error('lo creó una versión más nueva de este programa');
     }
-    if (version === 0) base.exec(`${ESQUEMA} PRAGMA user_version = ${VERSION_ESQUEMA};`);
+    for (const paso of VERSIONES.slice(version)) base.exec(paso);
+    base.exec(`PRAGMA user_version = ${VERSIONES.length}`);
     base.exec('COMMIT');
     return base;
   } catch (error) {

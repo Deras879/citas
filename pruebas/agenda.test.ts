@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import { type Agenda, abrirAgenda } from '../src/agenda.ts';
 import { ErrorDeUso, type Ficha, leerFicha, validarFicha } from '../src/ficha.ts';
@@ -348,19 +349,65 @@ test('las citas, los cambios y los avisos siguen ahí al reiniciar', () => {
   const archivo = join(carpeta, `reinicio-${veces++}.sqlite`);
   const primera = nueva({ archivo });
   const { codigo, cita } = reservar(primera, '10:00');
-  primera.dejarAviso({ contacto: '600000001', texto: 'Quiere un presupuesto.' });
+  primera.dejarAviso({ contacto: '600000001', motivo: 'Quiere un presupuesto.' });
   const historial = primera.historial();
   primera.cerrar();
 
   const segunda = nueva({ archivo });
   assert.deepEqual(segunda.ver(llave(codigo)), cita);
   assert.deepEqual(segunda.historial(), historial);
-  assert.equal(segunda.avisos()[0]?.texto, 'Quiere un presupuesto.');
+  assert.equal(segunda.avisos()[0]?.motivo, 'Quiere un presupuesto.');
   assert.equal(
     motivo(() => reservar(segunda, '10:00')),
     'hora_ocupada',
   );
   segunda.cerrar();
+});
+
+test('una agenda de la versión anterior se pone al día sin perder sus avisos', () => {
+  const archivo = join(carpeta, `antigua-${veces++}.sqlite`);
+  nueva({ archivo }).cerrar();
+  const base = new DatabaseSync(archivo);
+  base.exec(`
+    DROP TABLE avisos;
+    CREATE TABLE avisos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, cuando INTEGER NOT NULL, nombre TEXT,
+      contacto TEXT NOT NULL, texto TEXT NOT NULL
+    ) STRICT;
+    INSERT INTO avisos (cuando, contacto, texto) VALUES (0, '600000001', 'De antes');
+    PRAGMA user_version = 1;
+  `);
+  base.close();
+  const agenda = nueva({ archivo });
+  agenda.dejarAviso({ contacto: '600000002', motivo: 'De ahora', conversacion: 'una' });
+  assert.deepEqual(
+    agenda.avisos().map(({ motivo, frases }) => [motivo, frases]),
+    [
+      ['De ahora', []],
+      ['De antes', []],
+    ],
+  );
+  agenda.cerrar();
+});
+
+test('una conversación tiene un solo aviso, y lo que añade se suma a lo que ya decía', () => {
+  const agenda = nueva();
+  const frases = [{ quien: 'cliente' as const, texto: 'Hola' }];
+  const deja = (motivo: string, contacto = '600000001', conversacion = 'una') =>
+    agenda.dejarAviso({ contacto, motivo, conversacion, frases });
+  deja('La rueda pierde aire');
+  deja('La rueda pierde aire');
+  deja('Y el freno chirría', 'ana@correo.example');
+  deja('Otra cosa', '600000003', 'otra');
+  assert.deepEqual(
+    agenda.avisos().map(({ motivo, contacto }) => [motivo, contacto]),
+    [
+      ['Otra cosa', '600000003'],
+      ['La rueda pierde aire\nY el freno chirría', 'ana@correo.example'],
+    ],
+  );
+  assert.deepEqual(agenda.avisos()[0]?.frases, frases);
+  agenda.cerrar();
 });
 
 test('si la ficha cambia, las citas que había conservan su hora y se pueden mover', () => {

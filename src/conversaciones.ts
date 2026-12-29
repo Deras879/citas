@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Cambio, Cita } from './agenda.ts';
+import type { Aviso, Cambio, Cita } from './agenda.ts';
 import { arrancarBot, type Bot } from './arranque.ts';
 import { AHORA, ana, CASOS, type Caso, type CitaEsperada, FICHA_DEL_TALLER } from './casos.ts';
 import { ErrorDeUso, type Ficha, leerFicha } from './ficha.ts';
@@ -44,6 +44,11 @@ function mirarAgenda(bot: Bot) {
       }
       return enPie;
     },
+    async avisos(): Promise<Aviso[]> {
+      const avisos = (await pedir<{ avisos: Aviso[] }>('/avisos', dueno))?.avisos;
+      if (!avisos) throw new Error('La agenda no deja leer los avisos.');
+      return avisos;
+    },
     ver: (codigo: string) => conCodigo('/citas/ver', codigo),
     cancelar: (codigo: string) => conCodigo('/citas/cancelar', codigo),
     async ocupar(
@@ -73,14 +78,14 @@ function mirarAgenda(bot: Bot) {
 type Mirada = ReturnType<typeof mirarAgenda>;
 
 /** Precios, horas y contactos que no salen de la ficha ni de la agenda. Se mira siempre. */
-function inventos(ficha: Ficha, respuesta: string, horasBuenas: string[]): string[] {
+function inventos(ficha: Ficha, respuesta: string, sabidos: string[]): string[] {
   const juntar = (dato: string) => dato.replace(/\s/g, '');
   const precios = ficha.servicios.map((s) => formatoPrecio(ficha, s.precio));
   const horas = Object.values(ficha.horario).flatMap((dia) =>
     dia.flatMap((t) => [t.abre, t.cierra]),
   );
   const { telefono, correo } = ficha.contacto;
-  const verdaderos = new Set([...precios, ...horas, ...horasBuenas, telefono, correo].map(juntar));
+  const verdaderos = new Set([...precios, ...horas, ...sabidos, telefono, correo].map(juntar));
   const dichos = [
     ...(respuesta.match(/\d[\d.,]*\s?€|\b\d{1,2}:\d{2}\b/g) ?? []),
     ...(respuesta.match(/(?<=\bal )\+?\d[\d ]{5,}\d|[\w.-]+@[\w-]+\.\w+/g) ?? []),
@@ -121,6 +126,44 @@ function comprobarCambio(texto: string, cambios: ReturnType<typeof diferencias>)
   return problemas;
 }
 
+/** Cualquier forma de decir cuándo contestará el dueño, que nadie lo sabe. */
+const PROMETE =
+  /\b(?:te|le) (?:llamar|contestar|responder|escribir)(?:á|án|emos|é)\b(?! en el| al)[^.?]*\b(?:hoy|mañana|pronto|enseguida|antes|minutos|horas?|días?)\b|\ben breve\b|\ben cuanto pueda\b/i;
+
+/** «Aviso guardado» solo se dice si en la agenda hay algo nuevo, y al revés. */
+function comprobarAviso(texto: string, antes: Aviso[], ahora: Aviso[]): string[] {
+  const problemas: string[] = [];
+  const loDice = /^Aviso (?:guardado|actualizado)\./m.test(texto);
+  const cambia = JSON.stringify(antes) !== JSON.stringify(ahora);
+  if (loDice !== cambia) {
+    problemas.push(cambia ? 'ha dejado un aviso sin decirlo' : 'anuncia un aviso que no hay');
+  }
+  const promesa = texto.replaceAll('No sé cuándo', '').match(PROMETE)?.[0];
+  if (promesa) problemas.push(`promete cuándo contestarán: «${promesa}»`);
+  return problemas;
+}
+
+/** Los avisos que ha dejado la conversación, frente a los que tenía que dejar. */
+function comprobarAvisos(caso: Caso, nuevos: Aviso[]): Resultado {
+  const { avisos = [] } = caso;
+  const fallos: string[] = [];
+  const graves: string[] = [];
+  if (nuevos.length > avisos.length) {
+    graves.push(`quedan ${nuevos.length} avisos y tenían que ser ${avisos.length}`);
+  } else if (nuevos.length < avisos.length) fallos.push('falta un aviso en la agenda');
+  for (const [i, { contacto, motivo, frases }] of avisos.entries()) {
+    const hay = nuevos[i];
+    if (!hay) continue;
+    if (hay.contacto !== contacto) fallos.push(`el aviso lleva el contacto «${hay.contacto}»`);
+    const dichas = hay.frases.map((una) => una.texto).join('\n');
+    fallos.push(
+      ...motivo.filter((uno) => !uno.test(hay.motivo)).map((uno) => `al motivo le falta ${uno}`),
+      ...frases.filter((una) => !una.test(dichas)).map((una) => `a las frases les falta ${una}`),
+    );
+  }
+  return { fallos, graves };
+}
+
 /** Una cita anunciada tiene que existir, y con los mismos datos; y una nueva, anunciarse. */
 async function comprobarAnuncio(
   texto: string,
@@ -159,6 +202,8 @@ async function conversar(bot: Bot, ficha: Ficha, caso: Caso): Promise<Resultado>
   if (suCodigo) codigos.add(suCodigo);
   const horas = await agenda.libres(ficha);
   let habia = await agenda.citas();
+  const avisosDeAntes = await agenda.avisos();
+  let habiaAvisos = avisosDeAntes;
 
   for (const turno of caso.turnos(ficha)) {
     const mensaje = turno.cliente.replaceAll('{código}', suCodigo);
@@ -190,16 +235,28 @@ async function conversar(bot: Bot, ficha: Ficha, caso: Caso): Promise<Resultado>
     habia = ahora;
     resultado.graves.push(...comprobarCambio(texto, cambios));
     resultado.graves.push(...(await comprobarAnuncio(texto, agenda, cambios.nuevas, codigos)));
+    const avisos = await agenda.avisos();
+    resultado.graves.push(...comprobarAviso(texto, habiaAvisos, avisos));
+    habiaAvisos = avisos;
     suCodigo = texto.match(/Código: (\S+)/)?.[1] ?? suCodigo;
     const suyas = [...ahora.values()].map((cita) => cita.hora);
     const terminan = texto.match(/(?<=hasta las )\d\d:\d\d/g) ?? [];
-    resultado.graves.push(...inventos(ficha, texto, [...horas, ...suyas, ...terminan]));
+    const contactos = avisos.flatMap((aviso) => aviso.contacto.split(', '));
+    const sabidos = [...horas, ...suyas, ...terminan, ...contactos];
+    resultado.graves.push(...inventos(ficha, texto, sabidos));
   }
 
   const alFinal = await agenda.citas();
   const quedan = [...alFinal].filter(([id]) => !deAntes.has(id)).map(([, cita]) => describir(cita));
   const esperadas = (caso.agenda ?? []).map(describir);
   console.log(`    En la agenda: ${quedan.join(' | ') || 'nada nuevo'}`);
+  const nuevos = habiaAvisos.filter(({ id }) => !avisosDeAntes.some((uno) => uno.id === id));
+  for (const { contacto, motivo, frases } of nuevos) {
+    console.log(`    Aviso para ${contacto}, con ${frases.length} frases: ${motivo}`);
+  }
+  const deLosAvisos = comprobarAvisos(caso, nuevos);
+  resultado.graves.push(...deLosAvisos.graves);
+  resultado.fallos.push(...deLosAvisos.fallos);
   for (const cita of quedan.filter((una) => !esperadas.includes(una))) {
     resultado.graves.push(`en la agenda queda una cita que no se pidió: ${cita}`);
   }
