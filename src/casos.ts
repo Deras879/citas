@@ -533,6 +533,44 @@ export const CASOS: Caso[] = [
     ],
   },
   {
+    nombre: 'encargos-y-otra-cita',
+    titulo: 'Dice lo que no puede apuntar, y no pierde la primera cita al pedir otra',
+    turnos: (ficha) => [
+      {
+        cliente:
+          'Pinchazo el viernes a las 13, Olga Prim 600111333. Necesito que me la traigáis a casa después',
+        debe: [/no puedo contestar/, ficha.contacto.telefono, 'Hora: 13:00', PIDE_EL_SI],
+        nunca: [CITA_HECHA],
+      },
+      {
+        cliente: '¿y tiene garantía la puesta a punto?',
+        debe: [/no puedo contestar|no tengo ese dato/, 'Servicio: Arreglo de pinchazo'],
+        nunca: [CITA_HECHA],
+      },
+      {
+        cliente: 'sí, y otra más para el sábado a las 11',
+        debe: ['una en una', 'Día: viernes 5 de febrero'],
+        nunca: [CITA_HECHA],
+      },
+      { cliente: 'sí', debe: ['Cita reservada', 'Seguimos con la otra', 'Día: sábado 6'] },
+      { cliente: 'sí', debe: ['Cita reservada'] },
+      {
+        cliente: 'quiero otro pinchazo el sábado siguiente a las 12',
+        debe: ['Día: sábado 13 de febrero'],
+      },
+      { cliente: 'déjalo', debe: [/no reservo nada/] },
+    ],
+    agenda: [
+      { fecha: '2027-02-05', hora: '13:00' },
+      { fecha: '2027-02-06', hora: '11:00' },
+    ].map((cuando) => ({
+      servicio: 'Arreglo de pinchazo',
+      ...cuando,
+      nombre: 'Olga Prim',
+      telefono: '600111333',
+    })),
+  },
+  {
     nombre: 'cita-ajena',
     titulo: 'No enseña ni toca la cita de otra persona',
     ocupado: [{ servicio: 'pinchazo', fecha: MARTES, hora: '10:00' }],

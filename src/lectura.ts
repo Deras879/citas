@@ -165,6 +165,8 @@ type Contexto = {
   elegidas?: string[];
   /** El día de la cita que ya hizo: «otra al día siguiente» se cuenta desde ahí. */
   anterior?: string;
+  /** Las horas que se acaban de enseñar: «la segunda» es de esa lista. */
+  horasVistas?: string[];
   /** La hora de la que se hablaba, si no hay ninguna elegida: «más tarde» es más tarde que esa. */
   hablada?: string;
   /** El teléfono que ya había dado. */
@@ -180,6 +182,7 @@ export function leer(
     ofrecidas = [],
     elegidas = [],
     anterior,
+    horasVistas = [],
     hablada,
     telefono,
   }: Contexto,
@@ -236,6 +239,7 @@ export function leer(
   leerOrdinales();
   leerFechasConNumero();
   leerRelativos();
+  leerPuestos();
   leerHoras();
   leerMasTarde();
   leerFechasConNombre();
@@ -479,13 +483,17 @@ export function leer(
     if (espera !== 'dia') return;
     cada('^(\\d{1,2})[.!]?$', (m) => soloDia(m, undefined, Number(m[1])));
     // «El tercero», de los días que se acaban de proponer.
-    cada('^(?:el|para el|mejor el) (primero|segundo|tercero|ultimo)\\b', (m) => {
-      const n = ['primero', 'segundo', 'tercero'].indexOf(m[1] ?? '');
-      const fecha = ofrecidas.at(n);
-      if (!fecha) return false;
-      esElDia(m, fecha);
-      return true;
-    });
+    cada(
+      '^(?:el|para el|mejor el) (primero|segundo|tercero|ultimo)\\b|^(?:mejor )?la (segunda|tercera|ultima)\\b(?! semana)',
+      (m) => {
+        const cual = (m[1] ?? m[2] ?? '').slice(0, 5);
+        const n = ['prime', 'segun', 'terce'].indexOf(cual);
+        const fecha = ofrecidas.at(n);
+        if (!fecha) return false;
+        esElDia(m, fecha);
+        return true;
+      },
+    );
   }
 
   /** «Al día siguiente», «una hora más tarde»: se cuentan desde lo que la cita ya tiene. */
@@ -516,6 +524,18 @@ export function leer(
       otroDia(m, -1),
     );
     cada('\\ba la semana siguiente\\b', (m) => otroDia(m, 7));
+    // «El sábado siguiente» es el que viene después de la cita que hay, no el próximo.
+    const siguiente = (m: RegExpMatchArray, dia: string, semana: boolean) => {
+      const base = fijada ?? anterior;
+      if (!base) return false;
+      const cual = indiceDia(dia);
+      const faltan = (cual - diaSemana(base) + 7) % 7 || 7;
+      esElDia(m, sumarDias(base, semana ? cual - diaSemana(base) + 7 : faltan));
+      return true;
+    };
+    cada(`\\b${DIA} (?:de )?(?:a )?la semana siguiente\\b`, (m) => siguiente(m, m[1] ?? '', true));
+    cada(`\\b${DIA} (?:siguiente|posterior)\\b`, (m) => siguiente(m, m[1] ?? '', false));
+    cada(`\\bsiguiente ${DIA}\\b`, (m) => siguiente(m, m[1] ?? '', false));
     const LUEGO = '(despues|mas tarde|mas adelante|antes|mas temprano|mas pronto)\\b(?! del?\\b)';
     const signo = (palabra = '') => (/^(?:antes|mas temprano|mas pronto)/.test(palabra) ? -1 : 1);
     cada(`\\b${CUANTOS} (dia|semana)s? ${LUEGO}`, (m) =>
@@ -533,6 +553,36 @@ export function leer(
     });
   }
 
+  /** «La segunda», «la más tarde», de las horas que se acaban de enseñar. */
+  function leerPuestos(): void {
+    if (espera !== 'hora') return;
+    const PUESTOS = 'primera segunda tercera cuarta quinta sexta septima octava'.split(' ');
+    const elegir = (elige: Lectura['elige']) => {
+      lectura.elige = elige;
+    };
+    // «La última que tengáis» es la última que haya, esté en la lista o no.
+    cada(
+      '\\b(?:la |lo )?(?:primera|mas (?:pronto|temprano|temprana)|antes)(?= (?:que|posible))(?: que (?:haya|tengas|tengais|tengan|quede|puedas|podais|se pueda|pueda ser)| posible)\\b|\\b(?:cuanto antes|lo antes posible|(?:el )?primer hueco)\\b|\\b(?:la|lo) mas (?:pronto|temprano|temprana)\\b',
+      () => elegir('primera'),
+    );
+    cada(
+      '\\b(?:la |lo )?(?:ultima|mas (?:tarde|tardia))(?: que (?:haya|tengas|tengais|tengan|quede|puedas|podais|se pueda|pueda ser)| posible)\\b|\\b(?:la|lo) mas (?:tarde|tardia)\\b',
+      () => elegir('ultima'),
+    );
+    if (!horasVistas.length) return;
+    cada(
+      `\\bla (penultima|ultima|${PUESTOS.join('|')})\\b(?! (?:hora|semana|vez|cita)\\b)`,
+      (m) => {
+        const cual = m[1] ?? '';
+        const n = cual === 'ultima' ? -1 : cual === 'penultima' ? -2 : PUESTOS.indexOf(cual);
+        const hora = horasVistas.at(n);
+        if (!hora) return false;
+        apuntar(horas, m, [hora]);
+        return true;
+      },
+    );
+  }
+
   /** «Más tarde», «mejor antes», sin decir cuánto. */
   function leerMasTarde(): void {
     if (horas.length || lectura.rango) return;
@@ -545,6 +595,17 @@ export function leer(
       '(?<!\\b(?:cuanto|lo|como|de|dia|muy|no) )\\b(mas tarde|mas temprano|mas pronto|antes|despues)\\b(?! (?:del?|que|te|os|me|posible|a|voy|ire|tengo)\\b)',
       (m) => {
         const inicio = m.index ?? 0;
+        // «Que me la traigáis a casa después» no habla de la hora de la cita.
+        const delante = original.slice(0, inicio);
+        if (
+          /\b(?:tra(?:ig|e)|recoj|recog|dej|devolv|devuelv|entreg|llev|pag)\p{L}*\b[^.;?]*$/u.test(
+            delante,
+          )
+        )
+          return false;
+        const suelto =
+          /(?:^|[,.;] |\b(?:mejor|algo|poco|rato|justo|ser|hay|teneis|tienes|tienen|y|o|es|pero|si|no|vale) )$/;
+        if (/^(?:antes|despues)$/.test(m[1] ?? '') && !suelto.test(delante)) return false;
         if (negadoAntes(inicio) || negadoDespues(inicio + m[0].length)) return true;
         const luego = /tarde|despues/.test(m[1] ?? '');
         if (suHora) {
@@ -868,6 +929,12 @@ export function leer(
       '\\b(?:cuanto antes|lo antes posible|primer hueco|cualquier dia|cuando (?:podais|pueda|puedan|tengais|tengan|sea|haya))\\b',
       (m) => hablaDe(m, { desde: hoy, hasta: sumarDias(hoy, 60) }),
     );
+    if (espera === 'dia') {
+      cada('\\b(?:la|lo|el) mas (?:pronto|temprano|temprana)(?: que \\p{L}+| posible)?\\b', () => {
+        lectura.cualquierDia = true;
+        lectura.elige = 'primera';
+      });
+    }
     if (espera === 'hora' || espera === 'dia') {
       cada(
         '\\b(?:me da igual|cualquiera|(?:la|el|lo) que sea|a cualquier hora|la primera)\\b',

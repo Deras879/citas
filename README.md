@@ -77,9 +77,9 @@ Con las fechas dudosas el bot dice cuál ha entendido:
 - «A las 5» es la hora que caiga dentro del horario. Si valen las dos, pregunta.
 - Si el día y el número no cuadran («martes 10 de febrero», cuando es miércoles), lo dice y no elige.
 
-Preguntar por las citas o los datos de otra persona se contesta con que no se puede, y no cambia nada de la propia. Una duda junto al «sí» («sí, ¿tenéis parking?») se contesta, aunque sea para decir que no consta, y no reserva.
+Preguntar por las citas o los datos de otra persona se contesta con que no se puede, y no cambia nada de la propia. Una duda o un encargo que no están en la ficha («sí, ¿tenéis parking?», «necesito que me la traigáis a casa») se contestan, aunque sea para decir que no consta, y no reservan (`src/dudas.ts`).
 
-Cada cita es para un solo servicio. Si se piden dos, el bot lo dice, reserva el primero y después recuerda el que falta.
+Las citas se reservan de una en una. Si se pide otra con una a medias («y otra más para el sábado»), el bot lo dice, termina la primera y sigue con la otra. Cada cita es para un solo servicio. Si se piden dos, el bot lo dice, reserva el primero y después recuerda el que falta.
 
 Las conversaciones se guardan en memoria: al reiniciar se pierde una reserva a medias, pero no las citas ya hechas.
 
