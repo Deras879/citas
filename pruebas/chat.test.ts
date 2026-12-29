@@ -6,7 +6,7 @@ import { createContext, runInContext } from 'node:vm';
 import { RAIZ } from '../src/rutas.ts';
 
 /** Lo justo de una página para ejecutar `web/chat.js` sin navegador. */
-function abrirPagina() {
+function abrirPagina(contesta?: string) {
   const crear = () => {
     const oyentes: Record<string, (evento: object) => void> = {};
     const elemento = {
@@ -53,7 +53,10 @@ function abrirPagina() {
     setTimeout: () => 0,
     clearTimeout: () => {},
     AbortSignal,
-    fetch: () => new Promise(() => {}),
+    fetch: () =>
+      contesta === undefined
+        ? new Promise(() => {})
+        : Promise.resolve({ ok: true, json: async () => ({ respuesta: contesta }) }),
   });
   runInContext(readFileSync(join(RAIZ, 'web', 'chat.js'), 'utf8'), contexto);
   return { parte, encoger: () => alEncoger() };
@@ -88,4 +91,19 @@ test('si el aviso encoge la lista, lo último sigue a la vista, salvo que se hay
   });
   encoger();
   assert.equal(puesto, -1);
+});
+
+test('si la respuesta acaba preguntando se ve su final, y si no, su principio', async () => {
+  for (const [respuesta, seVe] of [
+    ['Esta es la cita:\n- Hora: 10:00\n\n¿La reservo? Contesta «sí», o dime qué cambio.', 'final'],
+    ['¿Horario? Este es:\nLunes a viernes: de 09:30 a 14:00', 'principio'],
+  ] as const) {
+    const { parte } = abrirPagina(respuesta);
+    const mensajes = parte('#mensajes');
+    Object.assign(mensajes, { scrollHeight: 2000 });
+    parte('#texto').value = 'hola';
+    parte('#formulario').oyentes.submit?.({ preventDefault: () => {} });
+    await new Promise((listo) => setImmediate(listo));
+    assert.equal(mensajes.scrollTop === 2000, seVe === 'final', respuesta);
+  }
 });

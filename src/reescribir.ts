@@ -66,6 +66,13 @@ function corregirDias(texto: string): string {
 export function reescribir(normal: string, hoy: string, esperaDia: boolean): string {
   let texto = corregirDias(normal.replace(/\b(?:mnn|mna|mnana|manna|maana)\b/g, 'manana'));
 
+  // «X la tarde», «xa el viernes», «pal lunes».
+  texto = texto
+    .replace(/\bx (?=(?:la|el)\b)/g, 'por ')
+    .replace(/\b(?:xa|pa)(?= )/g, 'para')
+    .replace(/\bpal(?= )/g, 'para el')
+    .replace(/\bde madrugada\b/g, 'de la madrugada');
+
   // «Seis cero cero…», cifra a cifra.
   texto = texto.replace(
     /\b(?:(?:cero|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\b[ ,]*){9,}/g,

@@ -228,17 +228,17 @@ test('8. «he puesto Y y es X» se queda con X, y cambiar un nombre por otro tam
   }
 });
 
-test('9. con la cita hecha, lo que no cuadra recibe que aquí no se cambia y a quién llamar', () => {
-  for (const mensaje of [
-    'No puedo ir',
-    'me he equivocado de día',
-    '¿y puedo cambiar el nombre?',
-    'a nombre de Eva Sol mejor',
-    'al final no voy',
-  ]) {
+test('9. con la cita hecha, lo que no cuadra recibe qué se puede hacer con ella', () => {
+  for (const [mensaje, esperado] of [
+    ['No puedo ir', /¿Quieres moverla o cancelarla\?/],
+    ['al final no voy', /¿Quieres moverla o cancelarla\?/],
+    ['me he equivocado de día', /Vamos a mover tu cita.*¿Qué día/s],
+    ['¿y puedo cambiar el nombre?', /no he cambiado nada.*900 000 014/s],
+    ['a nombre de Eva Sol mejor', /no he cambiado nada.*900 000 014/s],
+  ] as const) {
     for (const clave of ['reservar', 'cita_existente', 'sin_dato', 'dejarlo']) {
       const respuesta = conCita().di(mensaje, { claves: [clave] });
-      assert.match(respuesta, /no he cambiado nada.*900 000 014/s, `${clave}: ${mensaje}`);
+      assert.match(respuesta, esperado, `${clave}: ${mensaje}`);
     }
   }
   for (const clave of ['reservar', 'privado']) {

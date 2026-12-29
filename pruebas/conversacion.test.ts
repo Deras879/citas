@@ -204,19 +204,20 @@ test('la cita de otra persona no se enseña ni se toca', () => {
       claves: [mensaje === '¿Ya está?' ? 'despedida' : 'cita_existente'],
       nombre: 'Otra Persona',
     });
-    assert.match(respuesta, /no he cambiado ni cancelado nada/, mensaje);
+    assert.match(respuesta, /no he cambiado ni cancelado nada/i, mensaje);
     assert.doesNotMatch(respuesta, /10:00|600999999/, mensaje);
   }
   assert.equal(citas().length, 1);
   assert.equal(citas()[0]?.tipo, 'reservada');
 });
 
-test('después de reservar, pedir un cambio no lo hace ni lo aparenta', () => {
+test('después de reservar, pedir un cambio no lo hace ni lo aparenta hasta el sí', () => {
   const { di, citas } = empezar();
   di(TODO, DE_ANA);
   di('sí');
-  assert.match(di('cámbiala a las 12'), /no he cambiado nada.*10:00/s);
-  assert.match(di('cancélala', { claves: ['cita_existente'] }), /sigue reservada/);
+  assert.match(di('cámbiala a las 12'), /10:00.*12:00.*no he cambiado nada/s);
+  const cancela = di('cancélala', { claves: ['cita_existente'] });
+  assert.match(cancela, /Todavía no la he cancelado/);
   assert.deepEqual(citas(), [CITA_DE_ANA]);
 });
 

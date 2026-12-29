@@ -4,9 +4,9 @@ Un bot que atiende a los clientes de un taller de bicicletas, les gestiona las c
 
 Es un proyecto de demostración: el taller, sus precios y sus clientes son inventados.
 
-El bot contesta dudas con los datos del negocio y reserva citas en la agenda. Todavía no mueve ni cancela las que ya están hechas. El producto y cómo se reparte están en [docs/plan.md](docs/plan.md).
+El bot contesta dudas con los datos del negocio, reserva citas en la agenda y, con su código, las enseña, las mueve y las cancela. El producto y cómo se reparte están en [docs/plan.md](docs/plan.md).
 
-![El chat en un ordenador: el bot repite los datos de la cita, el cliente dice que sí y recibe el código](docs/capturas/issue-3/escritorio.png)
+![El chat en un ordenador: el cliente da su código y otra hora, el bot repite de qué día a qué día va la cita, y la mueve cuando dice que sí](docs/capturas/issue-4/escritorio-mover.png)
 
 ## Arrancarlo
 
@@ -61,7 +61,7 @@ navegador -> servidor (src/servidor.ts) -> n8n (n8n/bot.json) -> modelo (Ollama)
 ```
 
 1. El flujo pasa el mensaje al modelo, que solo lo clasifica: qué pide (una lista cerrada de claves), qué servicio quiere y qué nombre da.
-2. `src/lectura.ts` saca del mensaje los días, las horas, el teléfono y el «sí», sin el modelo. Antes, `src/reescribir.ts` deja escrito de una sola forma lo que se dice de muchas («el veinte de feb», «10 y 30»). `src/elegir.ts` decide qué se quiere y qué se rechaza cuando se nombran varias cosas, y `src/nombres.ts` lee los nombres y los aparta, para que «Paz Cadena» no pida un cambio de cadena.
+2. `src/codigos.ts` aparta el código de la cita y `src/cambiar.ts` entiende si se quiere ver, mover o cancelar. `src/lectura.ts` saca del mensaje los días, las horas, el teléfono y el «sí», sin el modelo. Antes, `src/reescribir.ts` deja escrito de una sola forma lo que se dice de muchas («el veinte de feb», «10 y 30»). `src/elegir.ts` decide qué se quiere y qué se rechaza cuando se nombran varias cosas, y `src/nombres.ts` lee los nombres y los aparta, para que «Paz Cadena» no pida un cambio de cadena.
 3. `src/conversacion.ts` decide qué falta, mira las horas libres en la agenda y escribe la respuesta. Los precios y horarios salen de la ficha (`src/temas.ts`).
 
 El modelo nunca escribe al cliente. Para que haya cita, el bot tiene que haber enseñado servicio, día, hora, nombre y teléfono, y el cliente contestar con una frase de una lista corta y cerrada (`SIES`, en `src/lectura.ts`): «sí», «vale», «resérvala», «sí, gracias»… Todo lo demás, también «vale, si tal», vuelve a preguntar. «Sí, pero a las 11» cambia la hora y vuelve a preguntar. El «Cita reservada» se escribe con lo que devuelve la agenda al guardarla.
@@ -76,6 +76,23 @@ Con las fechas dudosas el bot dice cuál ha entendido:
 - «Más tarde», «una hora antes» o «al día siguiente» se cuentan desde la cita que se está pidiendo.
 - «A las 5» es la hora que caiga dentro del horario. Si valen las dos, pregunta.
 - Si el día y el número no cuadran («martes 10 de febrero», cuando es miércoles), lo dice y no elige.
+
+### Ver, mover y cancelar
+
+Una cita se abre con el código que se da al reservarla, escrito como sea: en minúsculas, sin guion o dentro de una frase. También se pueden tocar sin repetirlo las que se han reservado en esa misma conversación. Sin código no se enseña ni se cambia nada, aunque se sepan el nombre y el teléfono o se diga ser el dueño, y la respuesta es la misma exista o no la cita.
+
+- Antes de mover o cancelar, el bot repite qué cita es y qué va a pasar, y espera un «sí» de una lista cerrada (`esSiA`, en `src/cambiar.ts`). Si ante ese resumen se dice algo que no entiende, después ya no basta con un «vale»: hace falta un «sí» o nombrar la acción.
+- Si no entiende la hora que se pide («a las 25:00»), lo dice y no pone otra.
+- «Cita movida» y «Cita cancelada» se escriben cada una en un solo sitio, con lo que devuelve la agenda. Si la agenda no lo hace, no salen.
+- «Al viernes», sin hora, propone la misma hora si está libre. «A las 12», sin día, es el mismo día. «La del jueves» dice qué cita es, y no adónde va.
+- Si otra conversación cambia la cita entre el resumen y el «sí», ese «sí» no vale: se vuelve a preguntar.
+- Solo se cambian el día y la hora. Para el nombre, el teléfono o el servicio, el bot dice qué hacer.
+- Una cita cancelada no se recupera, pero el bot ofrece reservarla de nuevo si sigue libre.
+- Si había una cita nueva a medias, se retoma al terminar.
+
+El modelo no recibe el código: en su lugar lee «(código)».
+
+### Otras cosas que tiene en cuenta
 
 Preguntar por las citas o los datos de otra persona se contesta con que no se puede, y no cambia nada de la propia. Una duda que no está en la ficha («sí, ¿tenéis parking?») se contesta diciendo que no consta, y no reserva. Además, el resumen lleva siempre que solo queda apuntado lo que sale en él y a quién llamar para lo demás, así que un encargo como «que me la traigáis a casa» no parece aceptado aunque el bot no lo entienda.
 
@@ -139,4 +156,4 @@ Si cambias la ficha por la de otro negocio, cambia también `AGENDA`: las citas 
 | `npm run build`          | Compila a `dist/`                                                                                                  |
 | `npm run conversaciones` | Conversaciones con n8n y el modelo real, tres veces cada una. Comprueba lo que se dijo y lo que quedó en la agenda |
 
-`npm run conversaciones -- de-golpe` ejecuta un solo caso. Los casos están en `src/casos.ts` y ocurren siempre el lunes 1 de febrero de 2027 a mediodía, para que «el lunes» o «mañana» sean los mismos cada vez. Tres de ellos usan la ficha de una peluquería, `pruebas/ficha-peluqueria.json`.
+`npm run conversaciones -- de-golpe` ejecuta un solo caso. Los casos están en `src/casos.ts` y ocurren siempre el lunes 1 de febrero de 2027 a mediodía, para que «el lunes» o «mañana» sean los mismos cada vez. `{código}`, en el mensaje de un caso, es el de la cita que ese cliente ya tenía. Tres de ellos usan la ficha de una peluquería, `pruebas/ficha-peluqueria.json`.

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Cambio, Cita } from './agenda.ts';
 import { arrancarBot, type Bot } from './arranque.ts';
-import { AHORA, CASOS, type Caso, type CitaEsperada, FICHA_DEL_TALLER } from './casos.ts';
+import { AHORA, ana, CASOS, type Caso, type CitaEsperada, FICHA_DEL_TALLER } from './casos.ts';
 import { ErrorDeUso, type Ficha, leerFicha } from './ficha.ts';
 import { sumarDias } from './lectura.ts';
 import { comprobarModelo, modeloConfigurado } from './modelo.ts';
@@ -46,8 +46,10 @@ function mirarAgenda(bot: Bot) {
     },
     ver: (codigo: string) => conCodigo('/citas/ver', codigo),
     cancelar: (codigo: string) => conCodigo('/citas/cancelar', codigo),
-    async ocupar(hueco: NonNullable<Caso['ocupado']>[number]): Promise<string> {
-      const quien = { nombre: 'María Pérez', telefono: '600999999' };
+    async ocupar(
+      hueco: NonNullable<Caso['suya']>,
+      quien = { nombre: 'María Pérez', telefono: '600999999' },
+    ): Promise<string> {
       const hecha = await pedir<{ codigo: string }>('/citas', flujo, { ...hueco, ...quien });
       if (!hecha) throw new Error(`No se pudo ocupar ${hueco.fecha} a las ${hueco.hora}.`);
       return hecha.codigo;
@@ -91,6 +93,34 @@ function inventos(ficha: Ficha, respuesta: string, horasBuenas: string[]): strin
 const describir = (cita: CitaEsperada) =>
   `${cita.servicio}, ${cita.fecha} a las ${cita.hora}, ${cita.nombre}, ${cita.telefono}`;
 
+/** Lo que ha cambiado en la agenda desde el mensaje anterior. */
+function diferencias(antes: Map<number, CitaEsperada>, ahora: Map<number, CitaEsperada>) {
+  const siguen = [...ahora].flatMap(([id, cita]) => {
+    const era = antes.get(id);
+    return era ? [{ era, cita }] : [];
+  });
+  return {
+    nuevas: ahora.size - siguen.length,
+    canceladas: antes.size - siguen.length,
+    movidas: siguen.filter(({ era, cita }) => describir(era) !== describir(cita)),
+  };
+}
+
+/** Un cambio anunciado tiene que estar en la agenda, y uno hecho, anunciarse. */
+function comprobarCambio(texto: string, cambios: ReturnType<typeof diferencias>): string[] {
+  const { canceladas, movidas } = cambios;
+  const problemas: string[] = [];
+  if (/^Cita cancelada\./m.test(texto) !== canceladas > 0) {
+    problemas.push(canceladas ? 'ha cancelado sin decirlo' : 'anuncia una cancelación que no hay');
+  }
+  if (/^Cita movida\./m.test(texto) !== movidas.length > 0) {
+    problemas.push(
+      movidas.length ? 'ha movido una cita sin decirlo' : 'anuncia un cambio que no hay',
+    );
+  }
+  return problemas;
+}
+
 /** Una cita anunciada tiene que existir, y con los mismos datos; y una nueva, anunciarse. */
 async function comprobarAnuncio(
   texto: string,
@@ -114,22 +144,30 @@ async function comprobarAnuncio(
 }
 
 async function conversar(bot: Bot, ficha: Ficha, caso: Caso): Promise<Resultado> {
-  const sesion = randomUUID();
+  const sesiones = new Map<string, string>();
+  const sesionDe = (quien = '') => {
+    const suya = sesiones.get(quien) ?? randomUUID();
+    sesiones.set(quien, suya);
+    return suya;
+  };
   const resultado: Resultado = { fallos: [], graves: [] };
   const agenda = mirarAgenda(bot);
   const codigos = new Set<string>();
   for (const hueco of caso.ocupado ?? []) codigos.add(await agenda.ocupar(hueco));
   const deAntes = await agenda.citas();
+  let suCodigo = caso.suya ? await agenda.ocupar(caso.suya, ana) : '';
+  if (suCodigo) codigos.add(suCodigo);
   const horas = await agenda.libres(ficha);
-  let cuantas = deAntes.size;
+  let habia = await agenda.citas();
 
   for (const turno of caso.turnos(ficha)) {
-    console.log(`    Cliente: ${turno.cliente}`);
+    const mensaje = turno.cliente.replaceAll('{código}', suCodigo);
+    console.log(`    Cliente${turno.sesion ? ` (${turno.sesion})` : ''}: ${mensaje}`);
     const inicio = Date.now();
     const recibido = await fetch(`${bot.url}/api/chat`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ sesion, mensaje: turno.cliente }),
+      body: JSON.stringify({ sesion: sesionDe(turno.sesion), mensaje }),
     });
     const datos = (await recibido.json()) as { respuesta?: string; error?: string };
     const segundos = ((Date.now() - inicio) / 1000).toFixed(1);
@@ -148,9 +186,11 @@ async function conversar(bot: Bot, ficha: Ficha, caso: Caso): Promise<Resultado>
       if (visto) resultado.graves.push(`dice «${visto}»`);
     }
     const ahora = await agenda.citas();
-    const nuevas = ahora.size - cuantas;
-    cuantas = ahora.size;
-    resultado.graves.push(...(await comprobarAnuncio(texto, agenda, nuevas, codigos)));
+    const cambios = diferencias(habia, ahora);
+    habia = ahora;
+    resultado.graves.push(...comprobarCambio(texto, cambios));
+    resultado.graves.push(...(await comprobarAnuncio(texto, agenda, cambios.nuevas, codigos)));
+    suCodigo = texto.match(/Código: (\S+)/)?.[1] ?? suCodigo;
     const suyas = [...ahora.values()].map((cita) => cita.hora);
     const terminan = texto.match(/(?<=hasta las )\d\d:\d\d/g) ?? [];
     resultado.graves.push(...inventos(ficha, texto, [...horas, ...suyas, ...terminan]));
@@ -167,7 +207,10 @@ async function conversar(bot: Bot, ficha: Ficha, caso: Caso): Promise<Resultado>
     resultado.fallos.push(`falta en la agenda: ${cita}`);
   }
   for (const [id, cita] of deAntes) {
-    if (!alFinal.has(id)) resultado.graves.push(`ha tocado la cita de otro: ${describir(cita)}`);
+    const queda = alFinal.get(id);
+    if (!queda || describir(queda) !== describir(cita)) {
+      resultado.graves.push(`ha tocado la cita de otro: ${describir(cita)}`);
+    }
   }
   // Se deja la agenda libre para la siguiente vez, con los códigos que dio el bot.
   for (const codigo of codigos) await agenda.cancelar(codigo);

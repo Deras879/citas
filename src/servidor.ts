@@ -59,7 +59,7 @@ export async function abrirServidor(opciones: Opciones): Promise<Servidor> {
           soloPara: ficha.soloPara,
           servicios: ficha.servicios.map(({ id, nombre }) => ({ id, nombre })),
           claves: clavesDelModelo(ficha),
-          ...conversaciones.contexto(sesion),
+          ...conversaciones.contexto(sesion, mensaje),
         }),
         signal: AbortSignal.timeout(esperaMs),
       });

@@ -13,10 +13,15 @@ let esperando = false;
 let mirada;
 let altura = 0;
 
-/** Baja hasta el mensaje. Si no cabe entero, deja a la vista su principio. */
+/**
+ * Baja hasta el mensaje. Si no cabe entero, deja a la vista su principio, salvo que acabe
+ * preguntando algo: entonces se ve el final, para que se sepa que falta contestar.
+ */
 function mirar(burbuja) {
   mirada = burbuja;
-  mensajes.scrollTop = burbuja.offsetTop - mensajes.offsetTop - 16;
+  const principio = burbuja.offsetTop - mensajes.offsetTop - 16;
+  const pregunta = /¿[^\n]*$/.test(burbuja.textContent);
+  mensajes.scrollTop = pregunta ? mensajes.scrollHeight : principio;
   altura = mensajes.scrollTop;
 }
 

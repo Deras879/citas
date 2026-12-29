@@ -123,7 +123,7 @@ export function crearTemas(ficha: Ficha, ahora = new Date()): Tema[] {
     {
       clave: 'saludo',
       cuando: 'solo saluda, sin preguntar nada',
-      texto: `${ficha.tono.saludo} Soy el asistente automático de ${nombre}. ${mayuscula(puedes)} preguntarme por el horario, los servicios, los precios o la dirección, y también pedirme una cita.`,
+      texto: `${ficha.tono.saludo} Soy el asistente automático de ${nombre}. ${mayuscula(puedes)} preguntarme por el horario, los servicios, los precios o la dirección, y también pedirme una cita, moverla o cancelarla.`,
       soloSiNoHayOtro: true,
     },
     {
