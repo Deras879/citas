@@ -4,7 +4,7 @@ Un bot que atiende a los clientes de un taller de bicicletas, les gestiona las c
 
 Es un proyecto de demostración: el taller, sus precios y sus clientes son inventados.
 
-El bot contesta dudas con los datos del negocio, reserva citas en la agenda y, con su código, las enseña, las mueve y las cancela. El producto y cómo se reparte están en [docs/plan.md](docs/plan.md).
+El bot contesta dudas con los datos del negocio, reserva citas en la agenda y, con su código, las enseña, las mueve y las cancela. Lo que no puede resolver se lo deja al dueño en un aviso. El producto y cómo se reparte están en [docs/plan.md](docs/plan.md).
 
 ![El chat en un ordenador: el cliente da su código y otra hora, el bot repite de qué día a qué día va la cita, y la mueve cuando dice que sí](docs/capturas/issue-4/escritorio-mover.png)
 
@@ -92,6 +92,18 @@ Una cita se abre con el código que se da al reservarla, escrito como sea: en mi
 
 El modelo no recibe el código: en su lugar lee «(código)».
 
+### Dejar un aviso al dueño
+
+El bot ofrece un aviso cuando le piden una persona, cuando no sabe algo del negocio, cuando no puede hacer lo que se le pide (cambiar el nombre de una cita, abrirla sin su código) y cuando el cliente está enfadado o recibe dos veces la misma respuesta. Lo que se lee y se decide está en `src/avisos.ts`.
+
+- Pregunta qué necesita y en qué teléfono o correo se le puede contestar. Si ya tiene el teléfono de su cita, propone ese y espera un «sí».
+- Guarda el motivo con las palabras del cliente, el contacto y los últimos ocho mensajes, sin los códigos de las citas.
+- «Aviso guardado» se escribe en un solo sitio, después de que la agenda lo guarde. Nunca dice cuándo contestarán: no lo sabe.
+- Sin contacto no guarda nada, porque el dueño no podría contestar. Lo dice, da el teléfono del negocio y no vuelve a ofrecerlo si no se lo piden.
+- Cada conversación tiene un aviso como mucho. Insistir no crea otro, y lo que se cuente después se añade al que hay.
+- El modelo ayuda a ver que alguien está molesto o quiere una persona, pero no puede guardar un aviso por su cuenta.
+- Con una cita a medias, la pregunta del aviso va primero y un «sí» le contesta a ella. Después se vuelve a enseñar la cita.
+
 ### Otras cosas que tiene en cuenta
 
 Preguntar por las citas o los datos de otra persona se contesta con que no se puede, y no cambia nada de la propia. Una duda que no está en la ficha («sí, ¿tenéis parking?») se contesta diciendo que no consta, y no reserva. Además, el resumen lleva siempre que solo queda apuntado lo que sale en él y a quién llamar para lo demás, así que un encargo como «que me la traigáis a casa» no parece aceptado aunque el bot no lo entienda.
@@ -119,21 +131,22 @@ Guarda citas, clientes y avisos en un archivo de SQLite (`src/agenda.ts`), con e
 
 La usan el flujo de n8n y las páginas propias, por una API que solo escucha en `127.0.0.1` y pide una clave en `Authorization: Bearer …`. Hay dos claves: la del flujo, que solo llega a una cita con su código, y la del dueño, que además lee el historial y los avisos. Son nuevas en cada arranque y el navegador no las recibe nunca. n8n tiene la dirección y la suya en `$env.AGENDA_URL` y `$env.AGENDA_CLAVE`.
 
-| Petición               | Clave | Datos                                             | Devuelve                                        |
-| ---------------------- | ----- | ------------------------------------------------- | ----------------------------------------------- |
-| `GET /horas`           | flujo | `servicio`, `fecha`                               | `horas` libres; si no hay, `motivo` y `mensaje` |
-| `POST /citas`          | flujo | `servicio`, `fecha`, `hora`, `nombre`, `telefono` | `codigo` y `cita`                               |
-| `POST /turnos`         | flujo | `sesion`, `mensaje`, `vez`, `entendido`           | `respuesta` para el cliente                     |
-| `POST /citas/ver`      | flujo | `codigo`, `conversacion`                          | `cita`                                          |
-| `POST /citas/mover`    | flujo | `codigo`, `conversacion`, `fecha`, `hora`         | `cita`                                          |
-| `POST /citas/cancelar` | flujo | `codigo`, `conversacion`                          | `cita`                                          |
-| `POST /avisos`         | flujo | `contacto`, `texto` y, si se sabe, `nombre`       | `guardado`                                      |
-| `GET /avisos`          | dueño |                                                   | `avisos`                                        |
-| `GET /historial`       | dueño | `cita`, para ver solo una                         | `cambios`, del más nuevo al más antiguo         |
+| Petición               | Clave | Datos                                                                    | Devuelve                                        |
+| ---------------------- | ----- | ------------------------------------------------------------------------ | ----------------------------------------------- |
+| `GET /horas`           | flujo | `servicio`, `fecha`                                                      | `horas` libres; si no hay, `motivo` y `mensaje` |
+| `POST /citas`          | flujo | `servicio`, `fecha`, `hora`, `nombre`, `telefono`                        | `codigo` y `cita`                               |
+| `POST /turnos`         | flujo | `sesion`, `mensaje`, `vez`, `entendido`                                  | `respuesta` para el cliente                     |
+| `POST /citas/ver`      | flujo | `codigo`, `conversacion`                                                 | `cita`                                          |
+| `POST /citas/mover`    | flujo | `codigo`, `conversacion`, `fecha`, `hora`                                | `cita`                                          |
+| `POST /citas/cancelar` | flujo | `codigo`, `conversacion`                                                 | `cita`                                          |
+| `POST /avisos`         | flujo | `contacto`, `motivo` y, si se saben, `nombre`, `frases` y `conversacion` | `guardado`                                      |
+| `GET /avisos`          | dueño |                                                                          | `avisos`                                        |
+| `GET /historial`       | dueño | `cita`, para ver solo una                                                | `cambios`, del más nuevo al más antiguo         |
 
 - `servicio` es el `id` de la ficha. Las fechas van como `2027-01-07` y las horas como `09:30`, siempre en la hora del negocio, también al cambiar la hora.
 - Las citas empiezan cada 15 minutos desde que se abre, y se dan con 365 días de antelación como mucho.
 - Un «no» trae `motivo`, para el programa, y `error`, un texto que se puede enseñar al cliente: `hora_ocupada`, `hora_pasada`, `demasiado_lejos`, `fuera_de_horario`, `dia_cerrado`, `no_cabe`, `hora_no_ofrecida`, `hora_inexistente`…
+- Un aviso con la misma `conversacion` que otro se suma a él: junta los motivos y se queda con el contacto y las frases nuevas. `frases` es una lista de `{"quien": "cliente", "texto": "…"}`, donde `quien` es `cliente` o `bot`.
 - El código solo se da al reservar. En el archivo se guarda su huella, así que no se puede recuperar.
 - `conversacion` identifica a quien prueba el código. Con 5 códigos equivocados en una conversación hay que esperar 15 minutos. Con 30 en un minuto entre todas, espera todo el mundo hasta que pase ese minuto, también quien trae el código bueno; reservar sigue funcionando.
 
@@ -149,11 +162,11 @@ Si cambias la ficha por la de otro negocio, cambia también `AGENDA`: las citas 
 
 ## Comprobarlo
 
-| Orden                    | Qué hace                                                                                                           |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `npm run lint`           | Estilo y tipos                                                                                                     |
-| `npm run test`           | Pruebas, con n8n de verdad y un modelo falso de respuestas fijas                                                   |
-| `npm run build`          | Compila a `dist/`                                                                                                  |
-| `npm run conversaciones` | Conversaciones con n8n y el modelo real, tres veces cada una. Comprueba lo que se dijo y lo que quedó en la agenda |
+| Orden                    | Qué hace                                                                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`           | Estilo y tipos                                                                                                                        |
+| `npm run test`           | Pruebas, con n8n de verdad y un modelo falso de respuestas fijas                                                                      |
+| `npm run build`          | Compila a `dist/`                                                                                                                     |
+| `npm run conversaciones` | Conversaciones con n8n y el modelo real, tres veces cada una. Comprueba lo que se dijo y las citas y avisos que quedaron en la agenda |
 
 `npm run conversaciones -- de-golpe` ejecuta un solo caso. Los casos están en `src/casos.ts` y ocurren siempre el lunes 1 de febrero de 2027 a mediodía, para que «el lunes» o «mañana» sean los mismos cada vez. `{código}`, en el mensaje de un caso, es el de la cita que ese cliente ya tenía. Tres de ellos usan la ficha de una peluquería, `pruebas/ficha-peluqueria.json`.
