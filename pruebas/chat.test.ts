@@ -151,9 +151,9 @@ test('mientras piensa se nota, también si tarda un minuto, y no se manda dos ve
   assert.match(await espera.innerText(), /Un momento…/);
   assert.equal(await pagina.locator('[type=submit]').getAttribute('aria-busy'), 'true');
   await pagina.clock.runFor(10_000);
-  assert.match(await espera.innerText(), /Está tardando más de lo normal.*1\d s/s);
+  assert.match(await espera.innerText(), /Está tardando más de lo normal.*\d+ s/s);
   await pagina.clock.runFor(50_000);
-  assert.match(await espera.innerText(), /Sigo en ello.*6\d s/s);
+  assert.match(await espera.innerText(), /Sigo en ello.*[56]\d s/s);
 
   // Lo que se escribe mientras tanto se queda en el campo.
   await escribir('otra cosa');

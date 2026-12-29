@@ -46,6 +46,11 @@ const pendiente = () => leerConversacion().mensajes.find(({ estado }) => estado 
 
 /* --- Lo que se ve --- */
 
+/** El mensaje que se dejó a la vista, a qué altura, y si quien lee no se ha movido de ahí. */
+let mirada = bienvenida;
+let altura = 0;
+let seguia = true;
+
 /** Cada cosa pintada, por su clave. */
 const pintadas = new Map();
 /** «Hasta aquí, lo hablado el lunes»: detrás de qué mensaje va. */
@@ -120,7 +125,11 @@ function contarEspera(elemento, { cuando }) {
   const segundos = Math.max(0, Math.floor((Date.now() - cuando) / 1000));
   const texto = ESPERAS.find(([desde]) => segundos >= desde)[1];
   const queHace = elemento.querySelector('.que-hace');
-  if (queHace.textContent !== texto) queHace.textContent = texto;
+  if (queHace.textContent !== texto) {
+    queHace.textContent = texto;
+    // Al ocupar otra línea no debe quedar por debajo del borde.
+    if (elemento === mirada && seguia) mirar(elemento);
+  }
   elemento.querySelector('.cuenta').textContent = segundos >= 8 ? `${segundos} s` : '';
 }
 
@@ -172,9 +181,6 @@ function pintar({ alAbrir = false, siempreAbajo = false } = {}) {
 
 /* --- Qué parte de la conversación se tiene a la vista --- */
 
-let mirada = bienvenida;
-let altura = 0;
-
 /** Si está en lo último, o donde se le dejó. Quien ha subido a leer no quiere que se le mueva. */
 const vaAlDia = () =>
   Math.abs(mensajes.scrollTop - altura) < 4 ||
@@ -189,14 +195,14 @@ function mirar(cual) {
   const pregunta =
     /¿[^\n]*$/.test(
       cual.querySelector('.texto > .parrafo:last-of-type')?.textContent.trim() ?? '',
-    ) || cual.querySelector('.opciones button:enabled');
+    ) ||
+    (cual !== bienvenida && cual.querySelector('.opciones button:enabled'));
   mensajes.scrollTop = pregunta ? mensajes.scrollHeight : cual.offsetTop - 16;
   altura = mensajes.scrollTop;
   botonBajar.hidden = true;
 }
 
 // El teclado del móvil o el aviso encogen la lista y taparían lo último.
-let seguia = true;
 new ResizeObserver(() => {
   if (seguia && mirada.isConnected) mirar(mirada);
 }).observe(mensajes);
