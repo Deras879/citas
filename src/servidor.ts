@@ -193,6 +193,7 @@ const ARCHIVOS: Record<string, string> = {
       'fechas.js',
       'listas.js',
       'reloj.js',
+      'toques.js',
       'rueda.svg',
       'letra/barlow-400.woff2',
       'letra/barlow-600.woff2',

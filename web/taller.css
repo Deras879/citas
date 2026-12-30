@@ -75,11 +75,17 @@ button {
   touch-action: manipulation;
   transition:
     background-color 0.15s,
+    opacity 0.2s,
     transform 0.16s var(--asentar);
 }
 
 button:active {
   transform: scale(0.97);
+}
+
+/* Acaba de moverse: todavía no se puede pulsar (`toques.js`). */
+.asentando button:enabled {
+  opacity: 0.6;
 }
 
 button[aria-busy="true"] {

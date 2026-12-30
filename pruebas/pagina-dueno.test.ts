@@ -516,3 +516,39 @@ test('si se pierde la conexión lo dice, conserva lo que había y vuelve a pedir
     await segundo.cerrar();
   }
 });
+
+test('un doble toque en «Marcar como atendido» no atiende también el aviso siguiente', async () => {
+  for (const viewport of [
+    { width: 375, height: 740 },
+    { width: 1280, height: 800 },
+  ]) {
+    const { url, agenda, cerrar } = await montar();
+    try {
+      for (const nombre of ['Ana Ruiz', 'Leo Mora', 'Eva Sanz', 'Pau Font']) {
+        agenda.dejarAviso({ nombre, contacto: '600000001', motivo: 'Una duda' });
+      }
+      const { pagina, cerrar: cerrarPagina } = await abrirPagina(`${url}/dueno`, { viewport });
+      await entrar(pagina);
+      // Con el mensaje de «está atendido» ya puesto, cada aviso ocupa justo el sitio del anterior.
+      for (const quedan of [3, 2]) {
+        const boton = pagina.locator('.aviso .atender').first();
+        await pagina.waitForTimeout(1200);
+        await boton.scrollIntoViewIfNeeded();
+        const caja = await boton.boundingBox();
+        assert.ok(caja);
+        const [x, y] = [caja.x + caja.width / 2, caja.y + caja.height / 2];
+        await pagina.mouse.click(x, y);
+        await verEn(pagina, '#titulo-avisos', new RegExp(`: ${quedan}$`));
+        for (let vez = 0; vez < 4; vez++) {
+          await pagina.waitForTimeout(120);
+          await pagina.mouse.click(x, y);
+        }
+        await pagina.waitForTimeout(300);
+        assert.equal(agenda.panel().pendientes.length, quedan);
+      }
+      await cerrarPagina();
+    } finally {
+      await cerrar();
+    }
+  }
+});

@@ -1,7 +1,13 @@
 /// <reference lib="dom" />
 import assert from 'node:assert/strict';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
-import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright-core';
+import type {
+  Browser,
+  BrowserContext,
+  BrowserContextOptions,
+  Locator,
+  Page,
+} from 'playwright-core';
 import { type Ficha, leerFicha } from '../src/ficha.ts';
 import { FICHA } from '../src/rutas.ts';
 import { montarChat } from './montar-chat.ts';
@@ -39,6 +45,10 @@ async function abrir(opciones: BrowserContextOptions = {}, url = chat.url) {
   return { contexto, pagina, errores, ...manejar(pagina) };
 }
 
+/** Quien lee antes de pulsar: ya no hay nada recién llegado bajo el dedo. */
+const quePuedaPulsar = (pagina: Page) =>
+  pagina.locator('.asentando').first().waitFor({ state: 'detached' });
+
 function manejar(pagina: Page) {
   const ultima = pagina.locator('.bot div.texto').last();
   const escribir = async (mensaje: string) => {
@@ -58,6 +68,7 @@ function manejar(pagina: Page) {
       return respuesta();
     },
     pulsar: async (letrero: string) => {
+      await quePuedaPulsar(pagina);
       await pagina.getByRole('button', { name: letrero, exact: true }).last().click();
       return respuesta();
     },
@@ -172,6 +183,7 @@ test('pulsar dos veces seguidas un botón lo manda una vez', async () => {
   const { pagina, decir, respuesta } = await abrir();
   await decir(TODO);
   chat.camino.tarda = 300;
+  await quePuedaPulsar(pagina);
   await pagina.locator('.principal').dblclick();
   assert.match(await respuesta(), /^Cita reservada\./);
   assert.equal(chat.recibidos.length, 2);
@@ -189,6 +201,7 @@ test('si falla antes de llegar, el mensaje no se pierde y se reintenta', async (
   assert.equal(await pagina.locator('.cliente').last().locator('.texto').innerText(), 'sí');
   assert.deepEqual(chat.cambios(), []);
   // Otra vez mal, y a la tercera va bien.
+  await quePuedaPulsar(pagina);
   await pagina.getByRole('button', { name: 'Reintentar' }).click();
   await pagina.locator('.espera').waitFor({ state: 'detached' });
   await pagina.locator('.fallo').waitFor();
@@ -328,6 +341,8 @@ test('con dos pestañas, las dos enseñan lo mismo', async () => {
   const otra = await contexto.newPage();
   await otra.goto(chat.url);
   await decir(TODO);
+  await otra.locator('.principal').waitFor();
+  await quePuedaPulsar(otra);
   await otra.locator('.principal').click();
   assert.match(await manejar(otra).respuesta(), /^Cita reservada\./);
   const [una] = contexto.pages();
@@ -354,6 +369,7 @@ test('borrar la conversación avisa del código, y no cancela la cita', async ()
   await pagina.keyboard.press('Escape');
   assert.equal(await pagina.locator('.cliente').count(), 2);
   await pagina.click('#borrar');
+  await quePuedaPulsar(pagina);
   await pagina.click('#borrar-ya');
   assert.equal(await pagina.locator('.cliente, .bot div.texto').count(), 0);
   await pagina.reload();
@@ -367,6 +383,7 @@ test('el código se copia, y si no se puede queda seleccionado', async () => {
   const codigo = (await decir('sí')).match(/[2-9A-Z]{5}-[2-9A-Z]{5}/)?.[0];
   await contexto.grantPermissions(['clipboard-read', 'clipboard-write']);
   const copiar = pagina.getByRole('button', { name: 'Copiar el código' });
+  await quePuedaPulsar(pagina);
   await copiar.click();
   await copiar.getByText('Copiado').waitFor();
   assert.equal(await pagina.evaluate(() => navigator.clipboard.readText()), codigo);
@@ -487,4 +504,120 @@ test('con una ficha de usted, la página tampoco tutea', async () => {
   textos.push(await pagina.locator('main').innerText());
   assert.doesNotMatch(textos.join('\n'), /\b(?:tu|te|tienes|Comprueba|vuelve|Apunta|Guarda)\b/);
   chat = await montarChat();
+});
+
+/** Toca donde está un botón y, sin mover el dedo, otra vez cuando ya ha llegado la respuesta. */
+async function tocarDosVeces(pagina: Page, cual: Locator, veces = 2, cada = 0) {
+  await quePuedaPulsar(pagina);
+  await cual.scrollIntoViewIfNeeded();
+  const caja = await cual.boundingBox();
+  assert.ok(caja);
+  const [x, y] = [caja.x + caja.width / 2, caja.y + caja.height / 2];
+  const cuantas = await pagina.locator('.bot div.texto').count();
+  await pagina.mouse.click(x, y);
+  await pagina.locator('.bot div.texto').nth(cuantas).waitFor();
+  for (let vez = 1; vez < veces; vez++) {
+    await pagina.waitForTimeout(cada);
+    await pagina.mouse.click(x, y);
+  }
+  await pagina.waitForTimeout(300);
+  await pagina.locator('.espera').waitFor({ state: 'detached' });
+}
+
+/** Lo que hay ahora en el sitio donde se tocó: si no es el botón, la prueba no probaría nada. */
+const debajoDe = (pagina: Page, letrero: string) =>
+  pagina.evaluate(
+    (cual) => [...document.querySelectorAll('button:enabled')].some((b) => b.textContent === cual),
+    letrero,
+  );
+
+for (const [donde, opciones] of [
+  ['un móvil', MOVIL],
+  ['un ordenador', {}],
+] as const) {
+  test(`en ${donde}, el segundo toque sobre una hora no reserva`, async () => {
+    // En cada sitio de la lista: alguno queda justo debajo de «Sí, resérvala».
+    for (const cual of [0, 1, 4, 5]) {
+      const { pagina, decir } = await abrir(opciones);
+      await decir('Un pinchazo el martes 2 de febrero, soy Ana Ruiz, 600 000 001');
+      await tocarDosVeces(pagina, pagina.locator('.horas button:enabled').nth(cual));
+      assert.ok(await debajoDe(pagina, 'Sí, resérvala'));
+      assert.equal(await pagina.locator('.cliente').count(), 2, 'solo sale la hora');
+      assert.deepEqual(chat.cambios(), []);
+    }
+  });
+
+  test(`en ${donde}, el segundo toque al elegir una cita no la cancela`, async () => {
+    const { pagina, decir, pulsar } = await abrir(opciones);
+    await decir(TODO);
+    await pulsar('Sí, resérvala');
+    await decir('Quiero otra cita para una puesta a punto el jueves a las 10:00');
+    await pulsar('Sí, resérvala');
+    for (const cual of [0, 1]) {
+      await decir('quiero cancelar una cita');
+      await tocarDosVeces(pagina, pagina.locator('.opciones button:enabled').nth(cual + 6));
+      assert.ok(await debajoDe(pagina, 'Sí, cancélala'));
+      await pulsar('No, déjala como está');
+    }
+    assert.deepEqual(
+      chat.cambios().map((uno) => uno.split(' ')[0]),
+      ['reservada', 'reservada'],
+    );
+  });
+}
+
+test('quien sigue tocando sin parar tampoco reserva; quien espera a leer, sí', async () => {
+  const { pagina, decir, pulsar } = await abrir(MOVIL);
+  await decir('Un pinchazo el martes 2 de febrero, soy Ana Ruiz, 600 000 001');
+  await tocarDosVeces(pagina, pagina.locator('.horas button:enabled').nth(4), 8, 250);
+  assert.deepEqual(chat.cambios(), []);
+  assert.match(await pulsar('Sí, resérvala'), /^Cita reservada\./);
+});
+
+test('el teclado no espera: dice qué botón pulsa', async () => {
+  const { pagina, decir, respuesta } = await abrir();
+  await decir(TODO);
+  await pagina.locator('.principal').focus();
+  await pagina.keyboard.press('Enter');
+  assert.match(await respuesta(), /^Cita reservada\./);
+});
+
+test('un doble toque en «Ver la respuesta» no pulsa lo que aparece debajo', async () => {
+  const { pagina, decir, escribir } = await abrir(MOVIL);
+  await decir('¿Qué servicios y precios hay?');
+  await decir('¿Cuál es el horario?');
+  chat.camino.tarda = 400;
+  await escribir(TODO);
+  await pagina.waitForTimeout(100);
+  await pagina.locator('#mensajes').evaluate((lista) => {
+    lista.scrollTop = 0;
+  });
+  const bajar = pagina.locator('#bajar');
+  await bajar.waitFor();
+  await pagina.waitForTimeout(800);
+  const caja = await bajar.boundingBox();
+  assert.ok(caja);
+  // En todo el ancho del botón, por si alguno de los de abajo queda en un lado.
+  await pagina.mouse.click(caja.x + 10, caja.y + 20);
+  for (const x of [10, caja.width / 2, caja.width - 10]) {
+    await pagina.mouse.click(caja.x + x, caja.y + 20);
+  }
+  await pagina.waitForTimeout(500);
+  assert.equal(await pagina.locator('.cliente').count(), 3);
+  assert.deepEqual(chat.cambios(), []);
+});
+
+test('un doble toque al cerrar la ventana de borrar no pulsa lo que tapaba', async () => {
+  const { pagina, decir } = await abrir({ ...MOVIL, viewport: { width: 375, height: 600 } });
+  // Una pila de botones a lo ancho, que queda detrás de la ventana.
+  await decir('Quiero una cita');
+  await pagina.click('#borrar');
+  await quePuedaPulsar(pagina);
+  const caja = await pagina.locator('#conservar').boundingBox();
+  assert.ok(caja);
+  const x = caja.x + 40;
+  await pagina.mouse.click(x, caja.y + 20);
+  for (const y of [-30, 0, 20, 45]) await pagina.mouse.click(x, caja.y + y);
+  await pagina.waitForTimeout(300);
+  assert.equal(await pagina.locator('.cliente').count(), 1);
 });

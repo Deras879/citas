@@ -74,7 +74,7 @@ Todo usa la misma curva, `cubic-bezier(0.16, 1, 0.3, 1)`: sale deprisa y se asie
 | Mensaje sin respuesta     | El aviso se sacude una vez y se queda hasta reintentar             | 0,32 s        |
 | Pasa un minuto            | Cambian los textos y la aguja. No se mueve nada más                |               |
 
-Ninguna animación impide pulsar. Con movimiento reducido no hay ninguna: cada cosa sale ya en su sitio.
+Ninguna animación impide pulsar, con una excepción: los botones que acaban de quedar bajo el dedo (los de una respuesta nueva, los avisos que suben al irse otro) esperan 0,7 s, atenuados, para que un doble toque no confirme algo sin leer. Con movimiento reducido no hay ninguna: cada cosa sale ya en su sitio.
 
 ## Textos
 

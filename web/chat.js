@@ -6,6 +6,7 @@ import {
   cambiarConversacion,
   leerConversacion,
 } from './memoria.js';
+import { frenarToques } from './toques.js';
 
 const parte = (cual) => document.querySelector(cual);
 const mensajes = parte('#mensajes');
@@ -20,6 +21,9 @@ const botonBajar = parte('#bajar');
 const botonBorrar = parte('#borrar');
 const confirmar = parte('#confirmar');
 const ruedaDelTaller = parte('header .rueda');
+
+/** El campo y «Enviar» no se mueven de sitio: esos se pueden usar siempre. */
+const frenar = frenarToques(mensajes, botonBajar, confirmar);
 
 const { trato, maximo } = document.body.dataset;
 const MAXIMO = Number(maximo);
@@ -167,8 +171,10 @@ function pintar({ alAbrir = false, siempreAbajo = false } = {}) {
   botonBorrar.hidden = !lista.length;
 
   if (!nuevas.length) return;
-  if (siguiendo) mirar(anterior);
-  else botonBajar.hidden = false;
+  if (siguiendo) {
+    mirar(anterior);
+    if (!alAbrir) frenar();
+  } else botonBajar.hidden = false;
   for (const [i, elemento] of (alAbrir ? nuevas.slice(-6) : nuevas).entries()) {
     const desde = elemento.classList.contains('cliente') ? 'right bottom' : 'left bottom';
     elemento.style.transformOrigin = desde;
@@ -197,8 +203,10 @@ function mirar(cual) {
       cual.querySelector('.texto > .parrafo:last-of-type')?.textContent.trim() ?? '',
     ) ||
     (cual !== bienvenida && cual.querySelector('.opciones button:enabled'));
+  const antes = mensajes.scrollTop;
   mensajes.scrollTop = pregunta ? mensajes.scrollHeight : cual.offsetTop - 16;
   altura = mensajes.scrollTop;
+  if (Math.abs(altura - antes) > 1) frenar();
   botonBajar.hidden = true;
 }
 
@@ -460,14 +468,22 @@ botonBorrar.addEventListener('click', () => {
   parte('#detalle-borrar').textContent =
     `Se borra de este navegador. No se cancela ninguna cita.${conCodigo}`;
   confirmar.showModal();
+  frenar();
 });
-parte('#conservar').addEventListener('click', () => confirmar.close());
+// Al cerrarse, lo que había debajo queda donde estaba el dedo.
+confirmar.addEventListener('close', frenar);
+/** El aviso de que se ha cerrado llega un instante tarde: no basta con esperarlo. */
+function cerrarVentana() {
+  confirmar.close();
+  frenar();
+}
+parte('#conservar').addEventListener('click', cerrarVentana);
 parte('#borrar-ya').addEventListener('click', () => {
   separador = undefined;
   borrarConversacion();
   pintar();
   mirar(bienvenida);
-  confirmar.close();
+  cerrarVentana();
   campo.focus({ preventScroll: true });
 });
 

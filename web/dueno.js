@@ -14,6 +14,7 @@ import {
 } from './fechas.js';
 import { escribir, hacer, llegar, mover, poner, vaciar } from './listas.js';
 import { limpiarReloj, pintarReloj } from './reloj.js';
+import { frenarToques } from './toques.js';
 
 const REINTENTO_MS = 2_000;
 /** El servidor manda la hora cada diez segundos. Si deja de llegar, la conexión se ha perdido. */
@@ -579,7 +580,15 @@ function pintarAviso(pieza, aviso) {
   boton.onclick = () => atender(aviso, true, boton, uno('.fallo', pieza));
 }
 
+/** Al irse un aviso, el siguiente sube y su botón queda donde se acaba de pulsar. */
+const frenarAvisos = frenarToques(uno('#avisos'));
+/** Los avisos que había la última vez, en su orden. */
+let habiaAvisos = '';
+
 function pintarAvisos(aviva) {
+  const hay = [estado.pendientes, estado.atendidos].map((lista) => lista.map(({ id }) => id));
+  if (habiaAvisos && habiaAvisos !== `${hay.join('|')}`) frenarAvisos();
+  habiaAvisos = hay.join('|');
   const todos = estado.pendientes;
   // Si el cliente ha vuelto a escribir, decir que está atendido ya no es verdad.
   if (todos.some(({ id }) => id === ultimoAtendido?.id)) {
@@ -665,6 +674,7 @@ async function atender(aviso, atendido, boton, fallo) {
   ultimoAtendido = atendido ? aviso : undefined;
   uno('#deshacer').hidden = !atendido;
   hecho.hidden = false;
+  frenarAvisos();
   mover(hecho, [{ opacity: 0, transform: 'translateY(-6px)' }, {}], { duration: 260 });
   // El botón que se ha pulsado se va con su aviso: el foco pasa a lo que lo cuenta.
   hecho.focus({ preventScroll: true });
@@ -756,6 +766,7 @@ uno('#despues').addEventListener('click', ({ currentTarget }) => pasarSemana(cur
 uno('#mas-avisos').addEventListener('click', () => {
   masAvisos = !masAvisos;
   pintarAvisos(true);
+  frenarAvisos();
 });
 uno('#mas-cambios').addEventListener('click', () => {
   masCambios = !masCambios;

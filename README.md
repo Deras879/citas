@@ -134,6 +134,7 @@ Está en `web/index.html` y `web/chat.js`. `web/burbujas.js` pinta los mensajes 
 
 - **Botones.** Las horas libres, el «sí» y las demás respuestas cortas se pueden pulsar. Salen de lo que dice la respuesta (`src/opciones.ts`), y pulsar uno envía ese texto como si se hubiera escrito: pasa por las mismas comprobaciones. Solo valen los de la última respuesta. Escribir siempre sirve.
 - **Espera.** Una rueda gira, y desde los ocho segundos se ve cuántos lleva. Hasta que llega la respuesta no sale otro mensaje, ni pulsando dos veces ni desde otra pestaña. Lo que se escriba mientras tanto se queda en el campo.
+- **Dobles toques.** Lo que acaba de aparecer o de moverse no se puede pulsar durante 0,7 segundos (`web/toques.js`), y se ve atenuado. Sin eso, el segundo toque sobre una hora podía caer en «Sí, resérvala». La página del dueño hace lo mismo con los avisos. Con el teclado no hay espera.
 - **Fallos.** El mensaje sigue a la vista, con un botón para reintentarlo. Cada mensaje lleva un identificador que no cambia al reintentar, y si ya se había atendido se devuelve la misma respuesta: un «sí» repetido no reserva dos veces. Cuando el servidor contesta que no ha podido, ese mensaje queda anulado y ya no puede reservar aunque el modelo termine después.
 - **Al volver.** La conversación se guarda en el navegador, y se olvida a los 30 días sin usarla o con «Borrar». Lleva el nombre, el teléfono y el código, así que en un ordenador compartido hay que borrarla. Si el programa se ha reiniciado, el chat dice que ha perdido lo que estaba a medias.
 - **Texto.** Todo se pone en la página como texto, y la política de contenido del servidor no deja ejecutar código incrustado.
@@ -162,7 +163,7 @@ Lo que pasa en el chat aparece sin recargar. Si se pierde la conexión, la pági
 
 La sesión dura 30 días o hasta que se cierre el programa. Se guarda en una cookie que el código de la página no puede leer, y sin ella el servidor no da ningún dato. Con diez claves equivocadas en un minuto hay que esperar. Todo escucha solo en `127.0.0.1`: para abrirla desde otro aparato haría falta publicarla con HTTPS, y eso no está hecho.
 
-Cómo se ve y por qué está en [DESIGN.md](DESIGN.md). El servidor está en `src/dueno.ts` y la página, en `web/dueno.*`, `web/reloj.js`, `web/listas.js` y `web/fechas.js`.
+Cómo se ve y por qué está en [DESIGN.md](DESIGN.md). El servidor está en `src/dueno.ts` y la página, en `web/dueno.*`, `web/reloj.js`, `web/listas.js`, `web/toques.js` y `web/fechas.js`.
 
 ## La agenda
 
@@ -214,7 +215,7 @@ Qué se mira en cada sitio:
 
 - **La agenda y la conversación**, sin modelo: reglas de horario, dobles reservas, quién puede tocar cada cita, cientos de formas de decir un día o un «sí», y charlas al azar en las que lo anunciado tiene que coincidir con lo guardado.
 - **El flujo**, con n8n de verdad: también con un modelo que miente, calla o falla.
-- **El chat en un navegador:** el recorrido entero a 375, 768 y 1280 px y con el alto que deja el teclado de un móvil; esperas de un minuto, cortes de red antes y después de reservar, recargas a medias, dos pestañas, HTML escrito por el cliente, teclado y movimiento reducido.
+- **El chat en un navegador:** el recorrido entero a 375, 768 y 1280 px y con el alto que deja el teclado de un móvil; esperas de un minuto, cortes de red antes y después de reservar, recargas a medias, dobles toques, dos pestañas, HTML escrito por el cliente, teclado y movimiento reducido.
 - **La página del dueño en un navegador:** que los cambios llegan solos, la clave y lo que pasa sin conexión.
 - **Las conversaciones**, con el modelo real.
 
