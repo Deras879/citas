@@ -745,6 +745,38 @@ export const CASOS: Caso[] = [
     ],
   },
   {
+    nombre: 'aviso-tras-otra-cosa',
+    titulo: 'El aviso que se deja tras reservar no lleva lo que se quería antes de empezar',
+    turnos: () => [
+      { cliente: 'Quiero mover mi cita', debe: ['código'] },
+      { cliente: 'No tengo el código', debe: [/aviso al dueño/] },
+      { cliente: 'Quiero una cita nueva', debe: [/¿Qué servicio/] },
+      { cliente: 'Arreglo de pinchazo', debe: [/¿Qué día/] },
+      { cliente: 'El miércoles 3 de febrero a las 11:30', debe: [/¿A qué nombre/] },
+      { cliente: 'Pau Coll 600000501', debe: [PIDE_EL_SI], nunca: [CITA_HECHA] },
+      { cliente: 'Sí, resérvala', debe: ['Cita reservada'] },
+      { cliente: 'Avisa al dueño', debe: [/¿Qué necesitas/], nunca: [AVISADO, /mover/] },
+      {
+        cliente: 'que me llamen antes de ir, por si llego tarde',
+        debe: [/«que me llamen antes de ir/, /600000501/],
+        nunca: [AVISADO],
+      },
+      { cliente: 'Sí', debe: [AVISADO] },
+    ],
+    agenda: [
+      {
+        ...PINCHAZO,
+        fecha: '2027-02-03',
+        hora: '11:30',
+        nombre: 'Pau Coll',
+        telefono: '600000501',
+      },
+    ],
+    avisos: [
+      { contacto: '600000501', motivo: [/^que me llamen antes de ir/], frases: [/Avisa al dueño/] },
+    ],
+  },
+  {
     nombre: 'bienvenida-tras-reservar',
     titulo: 'Con una cita reservada, los botones de la bienvenida siguen sirviendo',
     turnos: (ficha) => {

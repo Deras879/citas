@@ -1,6 +1,7 @@
 import type { Agenda, Frase } from './agenda.ts';
 import type { Ficha } from './ficha.ts';
 import { esSi, leer, normalizar, palabrasDe } from './lectura.ts';
+import { separarLlamada } from './llamada.ts';
 
 /**
  * El aviso al dueño: cuándo se ofrece, qué hace falta para dejarlo y lo que se dice de él. El modelo
@@ -100,6 +101,13 @@ const COMO_VA =
   /\b(?:esta|estan|teneis|habeis|han|ya)\b(?: \p{L}+){0,4} (?:list|terminad|arreglad|reparad|acabad|preparad)[oa]s?\b|\b(?:recoger|ir a por|pasar a por|pasar por) (?:ya )?mi\b/u;
 const ES_DE_OTRO = /\bsu (?:telefono|movil|numero|correo|email)\b/;
 
+/** El motivo que se le ha enseñado no es el suyo. */
+const NO_ES_ESO =
+  /\b(?:no (?:es|era|va|quiero|le digas|se lo digas)(?: (?:decirle|preguntarle|pedirle))?(?: (?:por|de|para|a))? (?:eso|esto)|(?:eso|esto) (?:no|ya no|ya esta)|(?:es|era|por|para|de|quiero) (?:por |para |decirle )?otra cosa)\b/;
+/** Dice cuándo o para qué quiere que le llamen, y no solo «cuando podáis». */
+const CUANDO_LLAMAR =
+  /\b(?:(?:cuando|si) (?!pod|pued|quer|quier|teng)|antes|despues|para|porque|hoy|manana|tardes?|mediodia|lunes|martes|miercoles|jueves|viernes|sabado|a las?|a partir)\b/;
+
 /** Lo que no cuenta nada: con solo estas palabras no se sabe qué necesita. */
 const VACIAS = new Set(
   'gustaria encantaria preferiria dejarle dejarlo decirle mandar mandarle poner enviar atienda atender contacte contacten contactar hablando chatear prefiero ahi alli atencion supuesto respuesta conteste contesten quiero quisiera querria queria necesito puedo puede pueden podria podeis puedes podriais favor porfa porfavor hola buenas buenos dias tardes noches gracias que con por para una uno unos los las del mas muy pero como esto eso ese esa este esta aqui ahora mismo ya luego urgente urgentemente rapido pronto telefono movil numero correo email mail contacto whatsapp soy llamo nombre persona personas humano humana alguien dueno duena jefe jefa encargado encargada real verdad vale bueno pues oye mira venga claro tio joder asunto tema cosa algo favorcito otra vez hablar llamar llame llamen llamad llamada dejar deja dejad dile diga aviso recado mensaje quien cuando donde mis sus tus les nos vosotros ustedes usted robot bot maquina hoy manana noche prisa hay si no me mi tu su se le lo la el de en al y o es un a te ser sea era han has hay'.split(
@@ -146,13 +154,16 @@ export function leerContacto(mensaje: string, hoy: string, propios: Propios): Co
   return {};
 }
 
-/** Si, además de pedir el aviso o dar su contacto, cuenta para qué es. */
-export function cuentaAlgo(limpio: string, nombre = ''): boolean {
+/** Las palabras con las que cuenta para qué es, además de pedir el aviso o dar su contacto. */
+function loQueCuenta(limpio: string, nombre = ''): string[] {
   const suyas = new Set(palabrasDe(nombre));
   const texto = normalizar(sinDictar(limpio).replace(CORREO, ' ')).replace(PIDE, ' ');
-  const quedan = palabrasDe(texto).filter(
+  return palabrasDe(texto).filter(
     (una) => una.length > 2 && !/\d/.test(una) && !VACIAS.has(una) && !suyas.has(una),
   );
+}
+export function cuentaAlgo(limpio: string, nombre = ''): boolean {
+  const quedan = loQueCuenta(limpio, nombre);
   return quedan.length > 1 || (quedan[0]?.length ?? 0) > 7;
 }
 
@@ -224,6 +235,8 @@ const INFORMA =
   /^(?:horario|direccion|servicios?|servicio_.+|saludo|despedida|quienes_somos|privado|ajeno)$/;
 const FRASES_GUARDADAS = 8;
 const LARGO_DE_UNA_FRASE = 600;
+/** Lo que se le repite al cliente de su propio motivo. */
+const LARGO_DE_UNA_CITA = 160;
 /** Turnos durante los que lo que no se supo contestar sigue siendo el motivo. */
 const RECUERDA = 6;
 
@@ -271,8 +284,19 @@ export function crearAvisos({
     }
     return `${antes}${donde} Todavía no he guardado ningún aviso.`;
   }
-  const conLoContado = () =>
-    `Puedo dejarle un aviso al dueño con lo que me ${segun('has', 'ha')} contado.`;
+  /** Se le enseña siempre: puede venir de unos mensajes atrás, y el dueño leerá justo eso. */
+  const citar = (motivos: string[]) => {
+    // Con «¿La reservo?» se reconoce el resumen de una cita: eso no puede salir de lo que escribe.
+    const todo = motivos
+      .join(' / ')
+      .replace(/\s+/g, ' ')
+      .replace(/¿(?=La (?:reservo|muevo|cancelo)\?)/g, '');
+    return todo.length > LARGO_DE_UNA_CITA
+      ? `«${todo.slice(0, LARGO_DE_UNA_CITA).trimEnd()}…»`
+      : `«${todo}»`;
+  };
+  const conLoContado = ({ motivos }: EnCurso) =>
+    `Puedo dejarle un aviso al dueño con lo que me ${segun('has', 'ha')} contado: ${citar(motivos)}. Si es por otra cosa, ${segun('dímela', 'dígamela')}.`;
 
   function abrir(turno: TurnoAviso, datos: Partial<EnCurso>): EnCurso {
     const { estado, vez } = turno;
@@ -316,7 +340,7 @@ export function crearAvisos({
     estado.rechazado = false;
     const que = habia
       ? `Aviso actualizado. ${alAnadir ?? `He añadido lo que me ${segun('dices', 'dice')} al que ya estaba guardado, sin crear otro.`}`
-      : `Aviso guardado. El dueño verá lo que me ${segun('has', 'ha')} contado y lo último que hemos hablado, para que no ${segun('tengas', 'tenga')} que repetirlo.`;
+      : `Aviso guardado. El dueño verá lo que me ${segun('has', 'ha')} contado, ${citar(motivos)}, y lo último que hemos hablado, para que no ${segun('tengas', 'tenga')} que repetirlo.`;
     return `${que}\n\nContacto: ${contacto}\n\n${siCorrePrisa}${retomar()}`;
   }
 
@@ -334,8 +358,12 @@ export function crearAvisos({
     const { limpio, mensaje, estado, nombre } = turno;
     const { contacto, mal } = leerContacto(mensaje, hoy(), ficha.contacto);
     const texto = normalizar(limpio);
-    const propio = cuentaAlgo(limpio, nombre) ? [limpio] : [];
     const antes = pendientes(turno);
+    // «Llamadme antes de ir» ya dice qué necesita. «Llamadme», a secas, solo si se sabe de qué habla.
+    const llamada =
+      separarLlamada(limpio, false).pide &&
+      (CUANDO_LLAMAR.test(texto) || (!estado.hecho && (antes.length > 0 || !turno.libre)));
+    const propio = llamada || cuentaAlgo(limpio, nombre) ? [limpio] : [];
     const motivos = [...new Set([...(antes.length ? antes : turno.dichos), ...propio])];
 
     if (estado.hecho) {
@@ -356,7 +384,7 @@ export function crearAvisos({
       return `${conElEquipo} También puedo dejarle un aviso al dueño para que ${segun('te', 'le')} conteste. ¿Qué ${segun('necesitas', 'necesita')}, y en qué teléfono o correo puede ${segun('contestarte', 'contestarle')}?`;
     }
     if (curso.contacto) return guardar(turno, curso);
-    return pedirContacto(turno, curso, mal ?? conLoContado());
+    return pedirContacto(turno, curso, mal ?? conLoContado(curso));
   }
 
   const yaEsta = ({ estado, vez, retomar }: TurnoAviso) => {
@@ -403,6 +431,17 @@ export function crearAvisos({
       curso.contacto = suyo;
     }
 
+    if (curso.espera === 'contacto' && NO_ES_ESO.test(texto)) {
+      const otra = loQueCuenta(texto.replace(NO_ES_ESO, ' '), nombre).length > 0;
+      curso.motivos = otra ? [limpio] : [];
+      curso.veces = 0;
+      if (!otra) {
+        curso.espera = 'motivo';
+        return `De acuerdo, eso no se lo digo. ¿Qué ${segun('necesitas', 'necesita')}? Todavía no he guardado ningún aviso.`;
+      }
+      if (!curso.contacto) return pedirContacto(turno, curso, conLoContado(curso));
+      return guardar(turno, curso);
+    }
     if (curso.espera === 'motivo') {
       if (LO_DEJA.test(texto) && !contacto) return cerrar(turno, false);
       if (NO_DA_CONTACTO.test(texto) && !curso.contacto && !cuentaAlgo(limpio, nombre)) {
@@ -425,7 +464,7 @@ export function crearAvisos({
       curso.veces = 0;
       if (curso.contacto) return guardar(turno, curso);
       if (NO_DA_CONTACTO.test(texto)) return cerrar(turno, true);
-      return pedirContacto(turno, curso, mal ?? conLoContado());
+      return pedirContacto(turno, curso, mal ?? conLoContado(curso));
     }
 
     if (curso.contacto) {
@@ -590,7 +629,7 @@ export function crearAvisos({
     return pedirContacto(
       turno,
       curso,
-      `${lamento} Yo no puedo resolverlo desde aquí, pero sí dejarle un aviso al dueño con lo que me ${segun('has', 'ha')} contado, para que ${segun('te', 'le')} conteste una persona.`,
+      `${lamento} Yo no puedo resolverlo desde aquí, pero sí dejarle un aviso al dueño con lo que me ${segun('has', 'ha')} contado, ${citar(motivos)}, para que ${segun('te', 'le')} conteste una persona.`,
     );
   }
 

@@ -190,6 +190,9 @@ const RESERVA =
   /(?<!\b(?:mi|la|una|tu|su|esa|esta|no) )\breserv(?:a|ar|ame|arme|amela|amelo|arla|arlo|emos|o)\b|\b(?:apunta|agenda)(?:me|r|rme|mela|melo)\b|\bponme\b/;
 const QUIERE_HUECO =
   /\b(?:quiero|quisiera|querria|queria|necesito|dame|me das|me dais|dadme|me dan|(?:puedes|podeis|pueden) dar(?:me)?|pedir|coger|hazme|tienes|teneis|tienen|hay|habria)\b.{0,25}(?<!\b(?:que|mi|la) )\b(?:cita|hora|hueco|turno)\b/;
+/** «Cita para un pinchazo», sin ningún verbo. */
+const CITA_PARA =
+  /^(?:(?:hola|buenas|vale|pues|y|mejor)[ ,.]+)*(?:una )?cita (?:nueva )?(?:para|el)\b/;
 /** «Quería saber cuánto cuesta un pinchazo» no lo pide. */
 const SOLO_INFORMARSE =
   /\b(?:saber|preguntar|pregunta|consultar|consulta|informacion|informarme|precios?|presupuesto|cuanto|no (?:quiero|necesito|quisiera))\b/;
@@ -444,6 +447,26 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     if (/una cita/.test(mensaje)) sesion.gestion = undefined;
   }
 
+  /** De qué se está hablando: la cita que se pide, y lo que se quiere hacer con una que ya existe. */
+  const temaDe = ({ borrador, gestion }: Sesion) => ({
+    borrador,
+    hay: Boolean(gestion),
+    que: gestion?.que,
+  });
+  /**
+   * Lo que no se supo contestar de un tema es el motivo de un aviso mientras se habla de él. Al
+   * reservar, al empezar una cita o al pasar de mover a cancelar, ya se ha dejado atrás.
+   */
+  function olvidarLoDeAntes(sesion: Sesion, antes: ReturnType<typeof temaDe>): void {
+    const { aviso, vez } = sesion;
+    if (!aviso.curso || aviso.curso.pedido || aviso.curso.vez === vez) return;
+    const ahora = temaDe(sesion);
+    const cambiaDeAccion = antes.que && ahora.que && antes.que !== ahora.que;
+    if (antes.borrador !== ahora.borrador || antes.hay !== ahora.hay || cambiaDeAccion) {
+      aviso.curso = undefined;
+    }
+  }
+
   function atenderTurno({
     sesion: clave,
     mensaje,
@@ -451,6 +474,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     ...dado
   }: z.infer<typeof esquemaTurno>): string {
     const sesion = sesionDe(clave);
+    const tema = temaDe(sesion);
     const boton = entenderBoton(mensaje, sesion.dicho, ficha);
     let entendido = boton ?? corregirAveria(sesion, mensaje, dado.entendido);
     if (esDeLaBienvenida(mensaje)) cambiarDeTema(sesion, mensaje);
@@ -478,13 +502,12 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       boton: Boolean(boton),
       llamada: paraLaCita?.pide ? loEscrito : undefined,
     };
-    const respuesta = avisos.ofrecer(
-      paraElAviso,
+    const contestacion =
       (paraLaCita ? undefined : avisos.atender(paraElAviso)) ??
-        gestionar(sesion, leidos, entendido, alDia) ??
-        contestar(sesion, leidos.limpio, entendido, alDia && enPantalla),
-      aMedias,
-    );
+      gestionar(sesion, leidos, entendido, alDia) ??
+      contestar(sesion, leidos.limpio, entendido, alDia && enPantalla);
+    olvidarLoDeAntes(sesion, tema);
+    const respuesta = avisos.ofrecer(paraElAviso, contestacion, aMedias);
     avisos.guardarFrase(aviso, 'bot', respuesta);
     sesion.dicho = respuesta;
     const { gestion } = sesion;
@@ -657,7 +680,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       deLaFicha ||
       (Boolean(borrador ?? gestion) && OTRO_MOMENTO.test(texto)) ||
       (queHacer(texto) !== undefined && !cuentaUnaAveria(texto)) ||
-      [RESERVA, QUIERE_HUECO, QUIERE_UNA].some((patron) => patron.test(texto));
+      [RESERVA, QUIERE_HUECO, QUIERE_UNA, CITA_PARA].some((patron) => patron.test(texto));
     // «No, déjalo» habla de la cita: ni se queja ni pide que le atienda nadie, aunque el modelo lo
     // crea.
     const loDeja = Boolean(borrador ?? gestion) && (LO_DEJA.test(texto) || COMO_ESTABA.test(texto));
@@ -1202,7 +1225,12 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     ) {
       return terminar(sesion, 'De acuerdo. No he cambiado ni cancelado ninguna cita.');
     }
-    if (accion) gestion.que = pide;
+    if (accion) {
+      // «Quiero mover mi cita» ya no es lo que quiere quien ahora la cancela.
+      if (gestion.que && gestion.que !== pide)
+        gestion.dichos = pide === 'cancelar' ? [mensaje] : [];
+      gestion.que = pide;
+    }
     const informado = dudas(texto, entendido, sesion.servicioHablado);
     if (informado.length) return [...informado, sigueElCodigo()].join('\n\n');
     if (gestion.que === 'mover' && !gestion.cual)
