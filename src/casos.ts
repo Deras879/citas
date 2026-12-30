@@ -777,6 +777,30 @@ export const CASOS: Caso[] = [
     ],
   },
   {
+    nombre: 'motivo-que-se-queda',
+    titulo: 'Lo que ha contado para el aviso no se pierde por decir después «eso no» o «esto no»',
+    turnos: () => [
+      {
+        cliente: 'me cobrasteis de más la última vez',
+        debe: [/«me cobrasteis de más/, /teléfono o correo/],
+        nunca: [AVISADO],
+      },
+      { cliente: 'esto no funciona', debe: [/teléfono o correo/], nunca: [AVISADO] },
+      {
+        cliente: 'por eso no te preocupes, 600000001',
+        debe: [AVISADO, /«me cobrasteis de más/],
+      },
+    ],
+    agenda: [],
+    avisos: [
+      {
+        contacto: '600000001',
+        motivo: [/^me cobrasteis de más la última vez/],
+        frases: [/esto no funciona/],
+      },
+    ],
+  },
+  {
     nombre: 'bienvenida-tras-reservar',
     titulo: 'Con una cita reservada, los botones de la bienvenida siguen sirviendo',
     turnos: (ficha) => {

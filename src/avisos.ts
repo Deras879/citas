@@ -69,6 +69,10 @@ export const nombraAlEquipo = (mensaje: string) => EQUIPO.test(normalizar(mensaj
 /** No quiere dar un teléfono ni un correo, o no tiene. */
 const NO_DA_CONTACTO =
   /\b(?:no|ni|tampoco|nunca|paso de|sin)\b(?: \p{L}+){0,5}? (?:telefonos?|movil|numeros?|correos?|email|mail|contacto|datos|doy|dare|dar\p{L}*|deis|dejar(?:lo|os|te|le)?|dejo)\b|\banonim\p{L}*|\bprefiero (?:no\b|que no)|\bno (?:quiero|hace falta|necesito) que (?:me|nos) (?:llam|escrib|contest|contact)\p{L}*/u;
+/** «No me cogéis el teléfono», «no me dais una solución»: el que no da es el taller. */
+const NO_LE_DAN =
+  /\b(?:no|ni|nunca|nadie|tampoco) (?:(?:me|nos|se|lo|la|le) )*(?:cog(?:e|en|eis)|contest(?:a|an|ais)|respond(?:e|en|eis)|descolgais|descuelgan?|habeis|han?|dais|dan?|vais|van?|haceis|hacen|devolv\p{L}+|devuelv\p{L}+|atendeis|atienden?|ayud(?:a|an|ais)|solucion(?:a|an|ais)|teneis|tienen?)(?!\p{L})/u;
+const noDaContacto = (texto: string) => NO_DA_CONTACTO.test(texto) && !NO_LE_DAN.test(texto);
 /** Lo deja, sin decir nada más. En cualquier otra frase puede ser parte de lo que cuenta. */
 const LO_DEJA = (() => {
   const nada =
@@ -101,9 +105,27 @@ const COMO_VA =
   /\b(?:esta|estan|teneis|habeis|han|ya)\b(?: \p{L}+){0,4} (?:list|terminad|arreglad|reparad|acabad|preparad)[oa]s?\b|\b(?:recoger|ir a por|pasar a por|pasar por) (?:ya )?mi\b/u;
 const ES_DE_OTRO = /\bsu (?:telefono|movil|numero|correo|email)\b/;
 
-/** El motivo que se le ha enseñado no es el suyo. */
-const NO_ES_ESO =
-  /\b(?:no (?:es|era|va|quiero|le digas|se lo digas)(?: (?:decirle|preguntarle|pedirle))?(?: (?:por|de|para|a))? (?:eso|esto)|(?:eso|esto) (?:no|ya no|ya esta)|(?:es|era|por|para|de|quiero) (?:por |para |decirle )?otra cosa)\b/;
+/**
+ * Dice que el motivo que se le ha enseñado no es el suyo. Con esto se tira lo que ha contado, así que
+ * solo vale si la frase entera lo dice o si a continuación cuenta cuál es: «no es eso, es por una
+ * factura». «Eso no te lo doy» o «esto no funciona» hablan de otra cosa.
+ */
+const [NO_ES_ESO, ES_POR_OTRA_COSA] = (() => {
+  const delante =
+    '^(?:(?:no|nada|pues|uy|ah|perdona|perdon|espera|mira|bueno|vale|oye|en realidad)[ ,.]+)*';
+  const sobre = '(?:(?:por|de|para|sobre) )?';
+  const verbo = '(?:decirle|preguntarle|pedirle)';
+  const otra = `(?:(?:es|era|va) ${sobre}otra cosa|(?:por|para) otra cosa|(?:quiero|queria) (?:${verbo} )?otra cosa)`;
+  const eso = `(?:no (?:es|era|va) ${sobre}(?:eso|esto|ese motivo)|eso no (?:es|era)|no (?:quiero|queria) ${verbo} eso|no le digas eso)`;
+  const cuenta =
+    '(?:(?:sino|es|era|va) (?:por|para|sobre|de) |(?:lo que )?(?:quiero|queria|quisiera|necesito|me gustaria) )';
+  return [
+    new RegExp(
+      `${delante}(?:${eso}|${otra})(?:[ ,.]+(?:${eso}|${otra}|gracias|perdona|perdon))*[ ,.!]*$`,
+    ),
+    new RegExp(`${delante}(?:${eso}[ ,.;:]+(?=${cuenta})|${otra} ?[,.;:] ?)`),
+  ] as const;
+})();
 /** Dice cuándo o para qué quiere que le llamen, y no solo «cuando podáis». */
 const CUANDO_LLAMAR =
   /\b(?:(?:cuando|si) (?!pod|pued|quer|quier|teng)|antes|despues|para|porque|hoy|manana|tardes?|mediodia|lunes|martes|miercoles|jueves|viernes|sabado|a las?|a partir)\b/;
@@ -372,7 +394,7 @@ export function crearAvisos({
       }
       return anadir(turno, motivos.length ? motivos : [limpio], contacto);
     }
-    if (!contacto && NO_DA_CONTACTO.test(texto)) return cerrar(turno, true);
+    if (!contacto && noDaContacto(texto)) return cerrar(turno, true);
     const curso = abrir(turno, { motivos });
     if (contacto && seguro) curso.contacto = contacto;
     else curso.propuesto = contacto;
@@ -425,26 +447,38 @@ export function crearAvisos({
     curso.nombre = nombre ?? curso.nombre;
     if (contacto) curso.contacto = contacto;
     else if (si && curso.propuesto) curso.contacto = curso.propuesto;
-    else if (YA_LO_TIENE.test(texto)) {
+    else if (YA_LO_TIENE.test(texto) && !cuentaAlgo(limpio, nombre)) {
       const suyo = curso.propuesto ?? turno.conocido?.telefono;
       if (!suyo) return pedirContacto(turno, curso, 'En esta conversación no lo tengo.');
       curso.contacto = suyo;
     }
 
-    if (curso.espera === 'contacto' && NO_ES_ESO.test(texto)) {
-      const otra = loQueCuenta(texto.replace(NO_ES_ESO, ' '), nombre).length > 0;
-      curso.motivos = otra ? [limpio] : [];
-      curso.veces = 0;
-      if (!otra) {
+    if (curso.espera === 'contacto') {
+      const sinContacto = texto.replace(/\S+@\S+|\+?\d[\d .-]{4,}\d/g, ' ').trim();
+      const cual = sinContacto.replace(ES_POR_OTRA_COSA, '');
+      const otra =
+        cual !== sinContacto &&
+        !noDaContacto(texto) &&
+        !PARA_QUE.test(texto) &&
+        loQueCuenta(cual, nombre).length > 0;
+      if (otra) {
+        curso.motivos = [limpio];
+        curso.veces = 0;
+        // Se le enseña antes de guardarlo, aunque ya haya dado el contacto.
+        curso.propuesto = curso.contacto ?? curso.propuesto;
+        curso.contacto = undefined;
+        return pedirContacto(turno, curso, conLoContado(curso));
+      }
+      if (NO_ES_ESO.test(sinContacto)) {
+        curso.motivos = [];
+        curso.veces = 0;
         curso.espera = 'motivo';
         return `De acuerdo, eso no se lo digo. ¿Qué ${segun('necesitas', 'necesita')}? Todavía no he guardado ningún aviso.`;
       }
-      if (!curso.contacto) return pedirContacto(turno, curso, conLoContado(curso));
-      return guardar(turno, curso);
     }
     if (curso.espera === 'motivo') {
       if (LO_DEJA.test(texto) && !contacto) return cerrar(turno, false);
-      if (NO_DA_CONTACTO.test(texto) && !curso.contacto && !cuentaAlgo(limpio, nombre)) {
+      if (noDaContacto(texto) && !curso.contacto && !cuentaAlgo(limpio, nombre)) {
         return cerrar(turno, true);
       }
       // «Grasias» no es lo que hay que decirle al dueño.
@@ -463,7 +497,7 @@ export function crearAvisos({
       }
       curso.veces = 0;
       if (curso.contacto) return guardar(turno, curso);
-      if (NO_DA_CONTACTO.test(texto)) return cerrar(turno, true);
+      if (noDaContacto(texto)) return cerrar(turno, true);
       return pedirContacto(turno, curso, mal ?? conLoContado(curso));
     }
 
@@ -485,11 +519,19 @@ export function crearAvisos({
         return pedirContacto(turno, curso, `También vale ${vale}.`);
       }
     }
-    if (curso.propuesto && /^no\b(?! quiero)/.test(texto)) {
+    // «No, en otro», y no «no me habéis devuelto el dinero».
+    const niegaElContacto =
+      /^no\b(?! quiero)/.test(texto) &&
+      !NO_LE_DAN.test(texto) &&
+      (/\b(?:otr[oa]|mejor|es[ea]|est[ea]|numero|telefono|movil|correo|trabajo|casa|fijo)\b/.test(
+        texto,
+      ) ||
+        !cuentaAlgo(limpio, nombre));
+    if (curso.propuesto && niegaElContacto) {
       curso.propuesto = undefined;
       return `¿Dónde, entonces? ${segun('Dime', 'Dígame')} otro teléfono o un correo, o «no» y lo dejamos. Todavía no he guardado ningún aviso.`;
     }
-    if (NO_DA_CONTACTO.test(texto)) return cerrar(turno, true);
+    if (noDaContacto(texto)) return cerrar(turno, true);
     if (LO_DEJA.test(texto)) return cerrar(turno, false);
     if (pideOtraCosa) {
       curso.pedido = false;
@@ -580,8 +622,8 @@ export function crearAvisos({
         curso.vez = vez;
         return pedirContacto(turno, curso, mal ?? 'De acuerdo.');
       }
-      if (LO_DEJA.test(texto) || (NO_DA_CONTACTO.test(texto) && !pregunta)) {
-        if (!/codigo/.test(texto)) return cerrar(turno, NO_DA_CONTACTO.test(texto));
+      if (LO_DEJA.test(texto) || (noDaContacto(texto) && !pregunta)) {
+        if (!/codigo/.test(texto)) return cerrar(turno, noDaContacto(texto));
       }
     }
     const pregunta = /[?¿]|^cuando\b/.test(texto);
@@ -607,7 +649,7 @@ export function crearAvisos({
     const reclama = RECLAMA.test(texto);
     const molesto = ENFADO.test(texto) || ATASCO.test(texto) || claves.has('queja');
     if (!reclama && (!molesto || traeDatos)) return undefined;
-    if (NO_DA_CONTACTO.test(texto) && !reclama) return undefined;
+    if (noDaContacto(texto) && !reclama) return undefined;
     const conElBot = !reclama && (ATASCO.test(texto) || /\beres\b/.test(texto));
     const lamento = conElBot
       ? `Siento no estar ${segun('ayudándote', 'ayudándole')}.`

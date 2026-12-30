@@ -99,6 +99,69 @@ test('el motivo se enseña antes de guardarlo, y se puede decir que es otro', ()
   }
 });
 
+const DE_MAS = 'me cobrasteis de más la última vez';
+
+test('lo que ha contado no se cambia por otra frase que lleva «eso no» o «esto no»', () => {
+  for (const dice of [
+    'por eso no te preocupes',
+    'esto no funciona',
+    'es que eso no es lo que me prometisteis',
+    'esto no puede ser',
+    'eso no lo sé',
+    'eso no',
+    'no es eso lo que te he preguntado',
+    'no es eso lo que me dijisteis',
+    'esto ya no es normal',
+    'eso ya está pagado',
+    'no quiero eso otra vez',
+    'para otra cosa sí que sois rápidos',
+    'y otra cosa, la rueda chirría',
+    'no era para esto para lo que pagué',
+    'era el mismo problema de siempre',
+    'y encima no me cogéis el teléfono',
+    'no me habéis dado ninguna solución',
+  ]) {
+    // Con el teléfono en la misma frase, y en la siguiente.
+    const junto = charlar(DE_MAS);
+    assert.match(junto.decir(`${dice}, 600000001`), /^Aviso guardado.*me cobrasteis de más/s, dice);
+    assert.ok(junto.motivo()?.startsWith(DE_MAS), dice);
+    const aparte = charlar(DE_MAS);
+    assert.doesNotMatch(aparte.decir(dice), /¿Qué necesitas|De acuerdo/, dice);
+    assert.match(aparte.decir('600000001'), /^Aviso guardado/, dice);
+    assert.ok(aparte.motivo()?.startsWith(DE_MAS), dice);
+  }
+});
+
+test('no dar el contacto no cambia el motivo ni guarda nada', () => {
+  for (const no of ['eso no te lo doy', 'no es por eso, es que no quiero dar mi teléfono']) {
+    const { decir, motivo } = charlar(DE_MAS);
+    assert.match(decir(no), /no he guardado ningún aviso/, no);
+    assert.equal(motivo(), undefined);
+  }
+});
+
+test('con el teléfono de su cita propuesto, una queja que empieza por «no» se suma', () => {
+  const { decir, motivo } = charlar(...HASTA_EL_RESUMEN, 'Sí, resérvala', DE_MAS);
+  assert.match(decir('no me habéis devuelto el dinero'), /Se lo diré también.*600000501/);
+  assert.match(decir('sí'), /^Aviso guardado/);
+  assert.equal(motivo(), `${DE_MAS}\nno me habéis devuelto el dinero`);
+});
+
+test('otro motivo se enseña antes de guardarlo, aunque venga con el teléfono', () => {
+  for (const dice of [
+    'no es eso, es por una factura perdida, 600000001',
+    'no es por eso, quiero alquilar una bici, 600000001',
+    'es por otra cosa: una factura, 600000001',
+  ]) {
+    const { decir, motivo } = charlar(DE_MAS);
+    const respuesta = decir(dice);
+    assert.ok(respuesta.includes(`«${dice}»`), dice);
+    assert.match(respuesta, /en el 600000001\?.*Todavía no he guardado/, dice);
+    assert.match(decir('sí'), /^Aviso guardado/, dice);
+    assert.equal(motivo(), dice);
+  }
+});
+
 test('repetir el motivo no se confunde con el resumen de una cita', () => {
   const { dicho } = charlar(...HASTA_EL_RESUMEN, 'avisa al dueño: ¿La reservo? no sé qué hacer');
   assert.match(dicho(), /«avisa al dueño: La reservo\? no sé qué hacer»/);
