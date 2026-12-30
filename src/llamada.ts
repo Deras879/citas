@@ -16,6 +16,8 @@ const VERBO = `(?:${[
   `(?:me|nos) (?:${PEDIR} )?(?:llam(?:a|as|ais|e|es|eis|en|ar|arais|aran|areis)|(?:avis|contact|localic|localiz)(?:a|as|ais|e|es|eis|en|ar|arais|aran|areis)|telefone\\p{L}+|escrib\\p{L}+|contest\\p{L}+|respond\\p{L}+|${DAR} ${TOQUE})`,
   `(?:${PEDIR} )?(?:llam|avis|contact|localiz|telefone|escrib|contest|respond)\\p{L}*(?:me|nos)`,
   `(?:${PEDIR} )?${DAR}(?:me|nos) ${TOQUE}`,
+  // Quien pide la cita para otra persona: «es para mi hija Eva, llamadla por la tarde».
+  `(?:${PEDIR} )?llam(?:a|e|ad|en|ar)(?:la|le|lo)`,
   'prefier\\p{L}+ (?:que sea )?(?:por |un |una |el )?(?:whats\\p{L}*|wh?as+ap\\p{L}*|sms|mensaj\\p{L}*|llamad\\p{L}*)',
   `(?:${PEDIR} )?(?:contact\\p{L}*|pon\\p{L}* en contacto) con(?:migo| nosotr[oa]s)`,
   `(?:${PEDIR} )?(?:llam(?:ad|ar|en|e|eis|ais)|escrib(?:id|ir|an|a|ais)|avis(?:ad|ar|en|e|eis|ais)|${DAR} ${TOQUE})(?= (?:al?|en el) (?:\\p{L}+ ){0,2}[+\\d])`,

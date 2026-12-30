@@ -36,6 +36,7 @@ test('«llamadme al…» da el teléfono de la cita: ni guarda un aviso ni cambi
     'Sara Mora, 600 000 041, prefiero que me llaméis por la tarde, que por la mañana trabajo',
     'Sara Mora, llamadme al trabajo, 600 000 041, pero por la tarde',
     'Llamadme al 600 000 041, Sara Mora, a partir de las 5',
+    'es para mi hija Sara Mora, 600 000 041, llamadla por la tarde',
     'Sara Mora, 600 000 041, llamadme mañana si hay que cambiar algo',
     'Sara Mora, 600 000 041, llamadme y os cuento',
     'Sara Mora, no me llaméis al 600 000 040, llamadme al 600 000 041',
