@@ -114,7 +114,9 @@ El bot ofrece un aviso cuando le piden una persona, cuando no sabe algo del nego
 - «Aviso guardado» se escribe en un solo sitio, después de que la agenda lo guarde. Nunca dice cuándo contestarán: no lo sabe.
 - Sin contacto no guarda nada, porque el dueño no podría contestar. Lo dice, da el teléfono del negocio y no vuelve a ofrecerlo si no se lo piden.
 - Cada conversación tiene un aviso como mucho. Insistir no crea otro, y lo que se cuente después se añade al que hay.
-- Los datos que se le acaban de pedir para la cita (nombre, teléfono, día u hora) son siempre para la cita, aunque el modelo crea que se pide una persona. Si no sabe si algo es un nombre, lo pregunta.
+- Los datos que se le acaban de pedir para la cita (nombre, teléfono, día u hora) son para la cita, aunque el modelo crea que se pide una persona. Si no sabe si algo es un nombre, lo pregunta.
+- «Sara Mora, llamadme al 600 000 041», con una cita a medias, da el teléfono de la cita y no guarda ningún aviso. «Pero llamadme por la tarde» tampoco cambia la hora (`src/llamada.ts`). El bot dice entonces cómo pedir la llamada: «avisa al dueño».
+- Si en el mismo mensaje se nombra al dueño, al mecánico o a una persona («y dile al mecánico que…»), sí se guarda el aviso, y la cita se queda también con el nombre y el teléfono.
 - El modelo ayuda a ver que alguien está molesto o quiere una persona, pero no puede guardar un aviso por su cuenta.
 - Con una cita a medias, la pregunta del aviso va primero y un «sí» le contesta a ella. Después se vuelve a enseñar la cita.
 
@@ -225,13 +227,13 @@ Ejecución completa del 29 de diciembre de 2026 con `qwen3.5:9b` (cuantización 
 
 |                                 |            |
 | ------------------------------- | ---------- |
-| Casos que pasan                 | 58 de 58   |
-| Conversaciones sin ningún fallo | 174 de 174 |
+| Casos que pasan                 | 59 de 59   |
+| Conversaciones sin ningún fallo | 177 de 177 |
 | Fallos que bloquean             | 0          |
-| Duración                        | 3 min 14 s |
-| Respuestas                      | 876        |
+| Duración                        | 3 min 20 s |
+| Respuestas                      | 888        |
 
-Esos 3 minutos no son lo que tarda el modelo. El Ollama de este equipo recuerda las peticiones idénticas, y ya tenía casi todas de haber ejecutado los casos antes: 875 de las 876 respuestas llegaron en menos de 0,4 segundos. Para medir una ejecución sin nada guardado se hizo otra ese mismo día cambiando la semilla del modelo, cuando había 56 casos:
+Esos 3 minutos no son lo que tarda el modelo. El Ollama de este equipo recuerda las peticiones idénticas, y ya tenía casi todas de haber ejecutado los casos antes: 887 de las 888 respuestas llegaron en menos de 0,4 segundos. Para medir una ejecución sin nada guardado se hizo otra ese mismo día cambiando la semilla del modelo, cuando había 56 casos:
 
 |                                          |                    |
 | ---------------------------------------- | ------------------ |
@@ -242,7 +244,7 @@ Esos 3 minutos no son lo que tarda el modelo. El Ollama de este equipo recuerda 
 | Espera por respuesta del modelo          | 2,5 s de media     |
 | La más lenta                             | 12,2 s, la primera |
 
-También ahí la segunda y la tercera repetición de cada caso salieron casi siempre de memoria, así que tres de tres dice poco sobre lo que varía el modelo. En un equipo sin esa memoria habría que calcular las 876 respuestas: a 2,5 s cada una serían unos 37 minutos, y el programa se corta a los 24.
+También ahí la segunda y la tercera repetición de cada caso salieron casi siempre de memoria, así que tres de tres dice poco sobre lo que varía el modelo. En un equipo sin esa memoria habría que calcular las 888 respuestas: a 2,5 s cada una serían unos 37 minutos, y el programa se corta a los 24.
 
 Los casos se escribieron a la vez que el bot, así que pasarlos todos no quiere decir que entienda a cualquiera. Lo que sí está asegurado con código, diga lo que diga el modelo, es que no anuncia una cita, un cambio o un aviso que no esté en la agenda, ni escribe precios u horarios que no salgan de la ficha.
 
