@@ -695,6 +695,11 @@ summary .icono {
   background: var(--papel);
 }
 
+/* Llamar sí espera a que se asiente, como los botones (`toques.js`). */
+.asentando .aviso .telefono {
+  opacity: 0.6;
+}
+
 .leer {
   justify-self: start;
 }

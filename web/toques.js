@@ -7,7 +7,8 @@ const SE_ASIENTA_MS = 700;
  * mientras tanto, y cada toque perdido alarga la espera, por si sigue pulsando.
  *
  * Devuelve lo que hay que llamar cada vez que algo se mueve. El teclado y los lectores de pantalla
- * no pasan por aquí, porque dicen qué botón pulsan y no en qué sitio.
+ * no pasan por aquí, porque dicen qué botón pulsan y no en qué sitio. Abrir o cerrar un desplegable
+ * tampoco espera: no hace nada que no se pueda deshacer con otro toque.
  */
 export function frenarToques(...zonas) {
   let hasta = 0;
@@ -28,7 +29,7 @@ export function frenarToques(...zonas) {
       'pointerdown',
       ({ target }) => {
         perdido = asentandose();
-        if (perdido && target.closest('button, a, summary')) frenar();
+        if (perdido && target.closest('button, a')) frenar();
       },
       true,
     );
@@ -36,6 +37,7 @@ export function frenarToques(...zonas) {
       'click',
       (evento) => {
         if (!evento.detail || !(perdido || asentandose())) return;
+        if (evento.target.closest('summary')) return;
         evento.preventDefault();
         evento.stopImmediatePropagation();
       },

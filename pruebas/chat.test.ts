@@ -470,6 +470,7 @@ test('a quien ha subido a leer no se le mueve, y sabe que ha llegado la respuest
   });
   await pagina.locator('.espera').waitFor({ state: 'detached' });
   assert.equal(await pagina.locator('#mensajes').evaluate((lista) => lista.scrollTop), 0);
+  await quePuedaPulsar(pagina);
   await pagina.getByRole('button', { name: 'Ver la respuesta' }).click();
   assert.ok(await seVeEntero(pagina, '.principal'));
   assert.ok(await pagina.locator('#bajar').isHidden());

@@ -92,6 +92,10 @@ async function entrar(pagina: Page) {
 const verEn = (pagina: Page, donde: string, texto: string | RegExp) =>
   pagina.locator(donde).filter({ hasText: texto }).first().waitFor({ timeout: 5000 });
 
+/** Los avisos acaban de cambiar de sitio: sus botones no se pueden pulsar hasta que se asientan. */
+const quePuedaPulsar = (pagina: Page) =>
+  pagina.locator('.asentando').first().waitFor({ state: 'detached' });
+
 const pedir = (url: string, ruta: string, datos?: object, galleta = '') =>
   fetch(`${url}/api/dueno/${ruta}`, {
     ...(datos && { method: 'POST', body: JSON.stringify(datos) }),
@@ -426,6 +430,7 @@ test('un aviso atendido vuelve a estar pendiente si el cliente escribe otra vez'
       deja('Otra cosa más');
       await ruta.continue();
     });
+    await quePuedaPulsar(pagina);
     await pagina.click('.aviso .atender');
     await verEn(pagina, '.aviso .fallo', 'acaba de añadir algo');
     await verEn(pagina, '.aviso', 'Otra cosa más');
@@ -514,6 +519,47 @@ test('si se pierde la conexión lo dice, conserva lo que había y vuelve a pedir
   } finally {
     await cerrarPagina();
     await segundo.cerrar();
+  }
+});
+
+test('con un aviso recién llegado se abre su conversación, pero todavía no se atiende ni se llama', async () => {
+  const { url, agenda, cerrar } = await montar();
+  try {
+    const { pagina, cerrar: cerrarPagina } = await abrirPagina('about:blank', {
+      reducedMotion: 'reduce',
+    });
+    // Con el reloj parado, los avisos no terminan de asentarse hasta que se diga.
+    await pagina.clock.install({ time: A_LAS_OCHO });
+    await pagina.goto(`${url}/dueno`);
+    await entrar(pagina);
+    await verEn(pagina, '#llamada', 'Ningún aviso sin atender');
+    await pagina.clock.pauseAt((await pagina.evaluate(() => Date.now())) + 1000);
+    const frases = [{ quien: 'cliente' as const, texto: '¿Alquiláis bicis?' }];
+    agenda.dejarAviso({ contacto: '600000009', motivo: 'Una duda', frases });
+    await verEn(pagina, '.aviso', 'Una duda');
+    assert.equal(await pagina.locator('#avisos.asentando').count(), 1);
+
+    await pagina.click('.aviso .charla summary');
+    await verEn(pagina, '.frases .cliente', '¿Alquiláis bicis?');
+    await pagina.click('.aviso .charla summary');
+    await pagina.locator('.frases .cliente').waitFor({ state: 'hidden' });
+
+    // Lo que no se deshace con otro toque espera, y se ve que espera.
+    for (const cual of ['.aviso .atender', '.aviso .telefono']) {
+      const opacidad = await pagina
+        .locator(cual)
+        .evaluate((elemento) => getComputedStyle(elemento).opacity);
+      assert.equal(opacidad, '0.6', cual);
+    }
+    await pagina.click('.aviso .atender');
+    assert.equal(agenda.panel().pendientes.length, 1);
+    await pagina.clock.runFor(800);
+    await pagina.click('.aviso .atender');
+    await verEn(pagina, '#hecho', 'está atendido');
+    assert.equal(agenda.panel().pendientes.length, 0);
+    await cerrarPagina();
+  } finally {
+    await cerrar();
   }
 });
 
