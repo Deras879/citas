@@ -110,6 +110,7 @@ El modelo no recibe el código: en su lugar lee «(código)».
 El bot ofrece un aviso cuando le piden una persona, cuando no sabe algo del negocio, cuando no puede hacer lo que se le pide (cambiar el nombre de una cita, abrirla sin su código) y cuando el cliente está enfadado o recibe dos veces la misma respuesta. Lo que se lee y se decide está en `src/avisos.ts`.
 
 - Pregunta qué necesita y en qué teléfono o correo se le puede contestar. Si ya tiene el teléfono de su cita, propone ese y espera un «sí».
+- El motivo puede venir de unos mensajes atrás («¿arregláis patinetes?»), así que lo repite antes de guardarlo y se puede decir que es otro. Al empezar una cita, al reservar, mover o cancelar, o al pasar de mover a cancelar, lo anterior se olvida y pregunta qué necesita.
 - Guarda el motivo con las palabras del cliente, el contacto y los últimos ocho mensajes, sin los códigos de las citas.
 - «Aviso guardado» se escribe en un solo sitio, después de que la agenda lo guarde. Nunca dice cuándo contestarán: no lo sabe.
 - Sin contacto no guarda nada, porque el dueño no podría contestar. Lo dice, da el teléfono del negocio y no vuelve a ofrecerlo si no se lo piden.
@@ -223,17 +224,17 @@ Qué se mira en cada sitio:
 
 ### Resultado de las conversaciones
 
-Ejecución completa del 29 de diciembre de 2026 con `qwen3.5:9b` (cuantización Q4_K_M) en Ollama, en un equipo con una NVIDIA GTX 1080 Ti:
+Ejecución completa del 30 de diciembre de 2026 con `qwen3.5:9b` (cuantización Q4_K_M) en Ollama, en un equipo con una NVIDIA GTX 1080 Ti:
 
 |                                 |            |
 | ------------------------------- | ---------- |
-| Casos que pasan                 | 59 de 59   |
-| Conversaciones sin ningún fallo | 177 de 177 |
+| Casos que pasan                 | 60 de 60   |
+| Conversaciones sin ningún fallo | 180 de 180 |
 | Fallos que bloquean             | 0          |
-| Duración                        | 3 min 20 s |
-| Respuestas                      | 888        |
+| Duración                        | 3 min 24 s |
+| Respuestas                      | 918        |
 
-Esos 3 minutos no son lo que tarda el modelo. El Ollama de este equipo recuerda las peticiones idénticas, y ya tenía casi todas de haber ejecutado los casos antes: 887 de las 888 respuestas llegaron en menos de 0,4 segundos. Para medir una ejecución sin nada guardado se hizo otra ese mismo día cambiando la semilla del modelo, cuando había 56 casos:
+Esos 3 minutos no son lo que tarda el modelo. El Ollama de este equipo recuerda las peticiones idénticas, y ya tenía casi todas de haber ejecutado los casos antes: 917 de las 918 respuestas llegaron en menos de 0,4 segundos. Para medir una ejecución sin nada guardado se hizo otra el 29 de diciembre cambiando la semilla del modelo, cuando había 56 casos:
 
 |                                          |                    |
 | ---------------------------------------- | ------------------ |
@@ -244,7 +245,7 @@ Esos 3 minutos no son lo que tarda el modelo. El Ollama de este equipo recuerda 
 | Espera por respuesta del modelo          | 2,5 s de media     |
 | La más lenta                             | 12,2 s, la primera |
 
-También ahí la segunda y la tercera repetición de cada caso salieron casi siempre de memoria, así que tres de tres dice poco sobre lo que varía el modelo. En un equipo sin esa memoria habría que calcular las 888 respuestas: a 2,5 s cada una serían unos 37 minutos, y el programa se corta a los 24.
+También ahí la segunda y la tercera repetición de cada caso salieron casi siempre de memoria, así que tres de tres dice poco sobre lo que varía el modelo. En un equipo sin esa memoria habría que calcular las 918 respuestas: a 2,5 s cada una serían unos 38 minutos, y el programa se corta a los 24.
 
 Los casos se escribieron a la vez que el bot, así que pasarlos todos no quiere decir que entienda a cualquiera. Lo que sí está asegurado con código, diga lo que diga el modelo, es que no anuncia una cita, un cambio o un aviso que no esté en la agenda, ni escribe precios u horarios que no salgan de la ficha.
 
