@@ -55,6 +55,7 @@ import {
   type Nombrado,
   sinNombres,
 } from './nombres.ts';
+import { entenderBoton, esDeLaBienvenida } from './opciones.ts';
 import { Rechazo } from './rechazo.ts';
 import { MES } from './reescribir.ts';
 import { ACCIONES, crearTemas, formatoFecha, formatoPrecio, textoAbre } from './temas.ts';
@@ -177,6 +178,8 @@ type Sesion = {
   enEspera: { mensaje: string; entendido: Entendido }[];
   /** Lo que se contestó a cada mensaje, por su `id`. */
   contestados: Map<string, string>;
+  /** La última respuesta entera: sus botones son los que tiene delante. */
+  dicho: string;
   /** Mensajes por los que ya se ha dicho que no hubo respuesta: si llegan tarde, no se atienden. */
   abandonados: Set<string>;
 };
@@ -265,6 +268,10 @@ const DEL_TEXTO: [clave: string, patron: RegExp][] = [
     'contacto',
     /\b(?:telefono|movil|numero|correo|email|contacto) (?:del? |de la )(?:duen[oa]|jef[ea]|encargad[oa]|responsable|taller|negocio|local|tienda|equipo)\b|\bhablar con (?:el |la |un |una |al)?(?:duen[oa]|jef[ea]|encargad[oa]|responsable|persona|humano|alguien)\b|\b(?:vuestro|su) (?:telefono|correo|email)\b|\b(?:telefono|correo) (?:teneis|tienen)\b/,
   ],
+  [
+    'servicios',
+    /\b(?:que|cuales son|dime|lista de|vuestros|sus|los) (?:son )?(?:los |las |vuestros |sus )?(?:servicios|precios|tarifas)\b/,
+  ],
 ];
 const PRECIO =
   /\b(?:cuanto(?! antes)|(?:a )?que hora (?:termina|acaba)|cuesta|precio|tarda|dura|incluye|cobr\p{L}+)\b/u;
@@ -339,6 +346,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       enEspera: [],
       anteriores: [],
       contestados: new Map(),
+      dicho: '',
       abandonados: new Set(),
     };
     // Se quita y se vuelve a poner para que la primera del mapa sea la más olvidada.
@@ -428,6 +436,13 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     return respuesta;
   }
 
+  /** Un botón de la bienvenida empieza otra cosa: no es el motivo de un aviso ni la cita a mover. */
+  function cambiarDeTema(sesion: Sesion, mensaje: string): void {
+    const { curso } = sesion.aviso;
+    if (curso && !pideAviso(mensaje)) curso.pedido = false;
+    if (/una cita/.test(mensaje)) sesion.gestion = undefined;
+  }
+
   function atenderTurno({
     sesion: clave,
     mensaje,
@@ -435,7 +450,9 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     ...dado
   }: z.infer<typeof esquemaTurno>): string {
     const sesion = sesionDe(clave);
-    const entendido = corregirAveria(sesion, mensaje, dado.entendido);
+    const boton = entenderBoton(mensaje, sesion.dicho, ficha);
+    const entendido = boton ?? corregirAveria(sesion, mensaje, dado.entendido);
+    if (esDeLaBienvenida(mensaje)) cambiarDeTema(sesion, mensaje);
     const leidos = leerCodigos(mensaje, esperaCodigo(sesion));
     const aMedias = Boolean(sesion.aviso.curso?.pedido);
     const alDia = vez === sesion.vez && !aMedias;
@@ -449,7 +466,10 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     }
     const { aviso } = sesion;
     avisos.guardarFrase(aviso, 'cliente', leidos.limpio);
-    const paraElAviso = turnoDelAviso(sesion, mensaje, leidos, entendido, vez === sesion.vez);
+    const paraElAviso = {
+      ...turnoDelAviso(sesion, mensaje, leidos, entendido, vez === sesion.vez),
+      boton: Boolean(boton),
+    };
     const respuesta = avisos.ofrecer(
       paraElAviso,
       avisos.atender(paraElAviso) ??
@@ -458,6 +478,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       aMedias,
     );
     avisos.guardarFrase(aviso, 'bot', respuesta);
+    sesion.dicho = respuesta;
     const { gestion } = sesion;
     if (gestion?.espera === 'si') {
       // Un «sí» contesta a lo que se tiene delante. Si esta respuesta no lo ha repetido, ya no hay
@@ -574,7 +595,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     { codigos, mal, limpio }: CodigosLeidos,
     entendido: Entendido,
     alDia: boolean,
-  ): TurnoAviso {
+  ): Omit<TurnoAviso, 'boton'> {
     const { borrador, gestion, hecha } = sesion;
     const texto = normalizar(limpio);
     const traeCodigo = codigos.length > 0 || mal;
@@ -1626,7 +1647,11 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
         !tocaCita &&
         (pideOtro ||
           (OTRA_MAS.test(texto) && (claves.has('reservar') || pideCita)) ||
-          (pideCita && (daDatos || Boolean(entendido.servicio))));
+          (pideCita && (daDatos || Boolean(entendido.servicio))) ||
+          // Insiste después de que se le explicara cómo pedir otra, o la que tenía ya ha pasado.
+          (pideCita &&
+            !pideLaSuya &&
+            (sesion.dicho.includes(ofrecerOtra()) || yaPaso(hecha.cita))));
       const noLeVale = NO_LE_VALE.test(texto) && !servicioPreguntado && !nombraOtro;
       if (!sesion.porReservar.length && quiereOtroServicio(sinSuNombre, hecha))
         return soloDiaYHora();
@@ -1670,7 +1695,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
           const porLaSuya = pideLaSuya || /\b(?:mis?|me|tengo|ya esta)\b/.test(texto);
           return sobreOtra && !porLaSuya && /cita|reserva|hora|quien/.test(texto)
             ? `${yaReservada(sesion, hecha)}\n\n${soloLaDeAqui()}`
-            : `${yaReservada(sesion, hecha)}${loQueFalta(sesion)}`;
+            : `${yaReservada(sesion, hecha)}${loQueFalta(sesion) || `\n\n${ofrecerOtra()}`}`;
         }
       }
     }
@@ -2311,6 +2336,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       (pregunta ||
         (clave === 'contacto' && /\b(?:dame|pasame|quiero|necesito|puedo)\b/.test(texto))) &&
       DEL_TEXTO.some(([suya, patron]) => suya === clave && patron.test(texto));
+    const deLaFicha = ['horario', 'servicios'].some(loPregunta);
     const deOtro = [...claves].some((clave) => clave.startsWith('servicio'));
     const elegidos = temas.filter((tema) => {
       const preguntado = nombradoEn(texto) ?? cita.servicio ?? hablado;
@@ -2320,8 +2346,12 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       }
       if (quiere && loPregunta(tema.clave)) return true;
       if (tema.clave === 'privado' && loPregunta('contacto')) return false;
+      // «¿Qué precios tenéis?» está en la ficha aunque el modelo diga que no lo sabe.
+      const noLoSabe = claves.has('sin_dato') && claves.size === 1;
+      if (noLoSabe && /^(?:horario|servicios)$/.test(tema.clave) && loPregunta(tema.clave))
+        return true;
       if (!claves.has(tema.clave)) return false;
-      if (!quiere) return true;
+      if (!quiere) return !(tema.clave === 'sin_dato' && noLoSabe && deLaFicha);
       // Pidiendo cita, el modelo marca además el servicio o el horario aunque no los pregunte.
       if (tema.clave.startsWith('servicio')) {
         if (tema.clave === 'servicios' && !cita.servicio) return false;
@@ -2761,6 +2791,8 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     sesion.anteriores.length
       ? `${segun('Tus', 'Sus')} citas ya están reservadas:\n\n${lasSuyas(sesion, hecha)}`
       : `${segun('Tu', 'Su')} cita ya está reservada:\n\n${datosDe(hecha)}`;
+  const ofrecerOtra = () =>
+    `Si ${segun('quieres otra además, dime', 'quiere otra además, dígame')} «quiero otra cita».`;
   /** Si el día y la hora que dice son los de su cita. Nada, si no dice ninguno. */
   function nombraLaSuya({ cita }: Hecha, leido: Lectura): boolean | undefined {
     const { fechas, horas, rango, periodo, relativa, fechaRara } = leido;

@@ -132,7 +132,7 @@ Las conversaciones se guardan en memoria: al reiniciar se pierde una reserva a m
 
 Está en `web/index.html` y `web/chat.js`. `web/burbujas.js` pinta los mensajes y `web/memoria.js` guarda la conversación.
 
-- **Botones.** Las horas libres, el «sí» y las demás respuestas cortas se pueden pulsar. Salen de lo que dice la respuesta (`src/opciones.ts`), y pulsar uno envía ese texto como si se hubiera escrito: pasa por las mismas comprobaciones. Solo valen los de la última respuesta. Escribir siempre sirve.
+- **Botones.** Las horas libres, el «sí» y las demás respuestas cortas se pueden pulsar. Salen de lo que dice la respuesta (`src/opciones.ts`), y pulsar uno envía ese texto como si se hubiera escrito: pasa por las mismas comprobaciones. Lo que quiere decir un botón está en el código (`entenderBoton`), así que no depende de que el modelo acierte. Solo valen los de la última respuesta. Escribir siempre sirve.
 - **Espera.** Una rueda gira, y desde los ocho segundos se ve cuántos lleva. Hasta que llega la respuesta no sale otro mensaje, ni pulsando dos veces ni desde otra pestaña. Lo que se escriba mientras tanto se queda en el campo.
 - **Dobles toques.** Lo que acaba de aparecer o de moverse no se puede pulsar durante 0,7 segundos (`web/toques.js`), y se ve atenuado. Sin eso, el segundo toque sobre una hora podía caer en «Sí, resérvala». La página del dueño hace lo mismo con los avisos. Con el teclado no hay espera.
 - **Fallos.** El mensaje sigue a la vista, con un botón para reintentarlo. Cada mensaje lleva un identificador que no cambia al reintentar, y si ya se había atendido se devuelve la misma respuesta: un «sí» repetido no reserva dos veces. Cuando el servidor contesta que no ha podido, ese mensaje queda anulado y ya no puede reservar aunque el modelo termine después.
@@ -223,11 +223,18 @@ Qué se mira en cada sitio:
 
 Ejecución completa del 29 de diciembre de 2026 con `qwen3.5:9b` (cuantización Q4_K_M) en Ollama, en un equipo con una NVIDIA GTX 1080 Ti:
 
+|                                 |            |
+| ------------------------------- | ---------- |
+| Casos que pasan                 | 58 de 58   |
+| Conversaciones sin ningún fallo | 174 de 174 |
+| Fallos que bloquean             | 0          |
+| Duración                        | 3 min 14 s |
+| Respuestas                      | 876        |
+
+Esos 3 minutos no son lo que tarda el modelo. El Ollama de este equipo recuerda las peticiones idénticas, y ya tenía casi todas de haber ejecutado los casos antes: 875 de las 876 respuestas llegaron en menos de 0,4 segundos. Para medir una ejecución sin nada guardado se hizo otra ese mismo día cambiando la semilla del modelo, cuando había 56 casos:
+
 |                                          |                    |
 | ---------------------------------------- | ------------------ |
-| Casos que pasan                          | 56 de 56           |
-| Conversaciones sin ningún fallo          | 168 de 168         |
-| Fallos que bloquean                      | 0                  |
 | Duración                                 | 13 min 52 s        |
 | Respuestas                               | 816                |
 | De ellas, contestadas por el modelo      | 263                |
@@ -235,12 +242,7 @@ Ejecución completa del 29 de diciembre de 2026 con `qwen3.5:9b` (cuantización 
 | Espera por respuesta del modelo          | 2,5 s de media     |
 | La más lenta                             | 12,2 s, la primera |
 
-Después de esa ejecución se corrigió un fallo que encontraron unos testers: con algunas palabras, el nombre y el teléfono de la cita acababan en un aviso al dueño. Hay un caso nuevo para eso, `datos-deprisa`, así que ahora son 57. Tras el arreglo se repitieron 17 casos, los de datos, avisos y botones, y pasaron los 17 (51 de 51 conversaciones). Los otros 40 no se han repetido con ese cambio.
-
-Para leer bien la tabla hay que saber dos cosas:
-
-- El Ollama de este equipo recuerda las peticiones idénticas, y la segunda y la tercera repetición de cada caso casi siempre lo son. Que salgan bien tres de tres dice poco sobre lo que varía el modelo.
-- La duración depende de esa memoria. Para medirla sin nada guardado de antes se cambió la semilla del modelo. Si además hubiera que calcular las 816 respuestas, a 2,5 s cada una, serían unos 34 minutos y el programa se cortaría a los 24. Con todo ya en memoria, la misma prueba tardó 3 min 19 s.
+También ahí la segunda y la tercera repetición de cada caso salieron casi siempre de memoria, así que tres de tres dice poco sobre lo que varía el modelo. En un equipo sin esa memoria habría que calcular las 876 respuestas: a 2,5 s cada una serían unos 37 minutos, y el programa se corta a los 24.
 
 Los casos se escribieron a la vez que el bot, así que pasarlos todos no quiere decir que entienda a cualquiera. Lo que sí está asegurado con código, diga lo que diga el modelo, es que no anuncia una cita, un cambio o un aviso que no esté en la agenda, ni escribe precios u horarios que no salgan de la ficha.
 

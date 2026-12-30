@@ -621,3 +621,16 @@ test('un doble toque al cerrar la ventana de borrar no pulsa lo que tapaba', asy
   await pagina.waitForTimeout(300);
   assert.equal(await pagina.locator('.cliente').count(), 1);
 });
+
+test('con una cita ya reservada, la bienvenida sigue sirviendo y deja pedir otra', async () => {
+  const { pagina, decir, pulsar } = await abrir(MOVIL);
+  await decir(TODO);
+  await pulsar('Sí, resérvala');
+  await pagina.reload();
+  assert.match(await pulsar('Servicios y precios'), /35\s€.*64,50/s);
+  await quePuedaPulsar(pagina);
+  await pagina.locator('.bienvenida button', { hasText: 'Quiero una cita' }).click();
+  await pagina.locator('.opciones button:enabled', { hasText: 'Quiero otra cita' }).waitFor();
+  assert.match(await pulsar('Quiero otra cita'), /¿Qué servicio/);
+  assert.equal(chat.cambios().length, 1);
+});

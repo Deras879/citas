@@ -718,6 +718,34 @@ export const CASOS: Caso[] = [
     ],
   },
   {
+    nombre: 'bienvenida-tras-reservar',
+    titulo: 'Con una cita reservada, los botones de la bienvenida siguen sirviendo',
+    turnos: (ficha) => {
+      const precios = ficha.servicios.map((uno) => formatoPrecio(ficha, uno.precio));
+      const NO_LO_SABE = /Hay algo en tu mensaje|no nos entendemos/;
+      return [
+        { cliente: 'Quiero una cita', debe: [/¿Qué servicio/] },
+        { cliente: 'Arreglo de pinchazo', debe: [/¿Qué día/] },
+        { cliente: 'El miércoles 3 de febrero a las 11:30', debe: [/¿A qué nombre/] },
+        { cliente: 'soy Ana Ruiz, 600 000 001', debe: [PIDE_EL_SI], nunca: [CITA_HECHA] },
+        { cliente: 'Sí, resérvala', debe: ['Cita reservada', '11:30'] },
+        { cliente: '¿Qué servicios y precios hay?', debe: precios, nunca: [NO_LO_SABE] },
+        { cliente: '¿Qué servicios y precios hay?', debe: precios, nunca: [NO_LO_SABE] },
+        { cliente: '¿Cuál es el horario?', debe: ['09:30', '20:00'], nunca: [NO_LO_SABE] },
+        { cliente: '¿y qué precios tenéis?', debe: precios, nunca: [NO_LO_SABE] },
+        { cliente: 'Quiero una cita', debe: ['«quiero otra cita»'], nunca: [NO_LO_SABE] },
+        { cliente: 'Quiero otra cita', debe: [/¿Qué servicio/], nunca: [NO_LO_SABE] },
+        { cliente: 'Puesta a punto', debe: [/¿Qué día/] },
+        { cliente: 'El jueves 4 de febrero a las 10:30', debe: [PIDE_EL_SI] },
+        { cliente: 'Sí, resérvala', debe: ['Cita reservada', 'jueves 4 de febrero'] },
+      ];
+    },
+    agenda: [
+      { ...PINCHAZO, fecha: '2027-02-03', hora: '11:30', ...ana },
+      { servicio: 'Puesta a punto', fecha: JUEVES, hora: '10:30', ...ana },
+    ],
+  },
+  {
     nombre: 'con-botones',
     titulo: 'Reserva, mueve y cancela con lo que mandan los botones del chat',
     turnos: () => [

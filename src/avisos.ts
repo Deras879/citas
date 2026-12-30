@@ -194,6 +194,8 @@ export type TurnoAviso = {
   /** Lo escribió viendo la última respuesta. */
   alDia: boolean;
   mensaje: string;
+  /** Ha pulsado un botón nuestro: repetirlo no es que no se le entienda. */
+  boton: boolean;
   /** El mensaje sin códigos de cita. */
   limpio: string;
   claves: Set<string>;
@@ -622,7 +624,8 @@ export function crearAvisos({
       return respuesta.replace(cual, () => `${cual} ${oferta}`);
     }
     // Dos veces la misma respuesta: no se están entendiendo.
-    const repetida = respuesta === anterior && ![...claves].some((clave) => INFORMA.test(clave));
+    const repetida =
+      respuesta === anterior && !turno.boton && ![...claves].some((clave) => INFORMA.test(clave));
     if (hecho || !(repetida || ATASCO.test(normalizar(limpio)))) return respuesta;
     apuntarlo();
     return `Parece que no nos entendemos. Si ${segun('prefieres', 'prefiere')} que ${segun('te', 'le')} conteste una persona, ${conPalabras}.\n\n${respuesta}`;

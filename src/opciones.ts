@@ -43,6 +43,45 @@ function porLineas(
   });
 }
 
+/** Lo que mandan los botones de la bienvenida, que se pueden pulsar en cualquier momento. */
+const DE_LA_BIENVENIDA: Record<string, string> = {
+  'Quiero una cita': 'reservar',
+  '¿Qué servicios y precios hay?': 'servicios',
+  '¿Cuál es el horario?': 'horario',
+  'Quiero mover mi cita': 'cita_existente',
+  'Quiero cancelar mi cita': 'cita_existente',
+  'Avisa al dueño': 'persona',
+};
+/** Los demás solo hablan de la cita. El primero que encaja dice de qué. */
+const DE_LA_CITA: [patron: RegExp, clave: string][] = [
+  [/^Sí\b/, 'confirmar'],
+  [/^No, déj[ae]l/, 'dejarlo'],
+  [/código|^Quiero (?:moverla|cancelarla)|^La de /, 'cita_existente'],
+  [/^/, 'reservar'],
+];
+
+export const esDeLaBienvenida = (mensaje: string) => mensaje.trim() in DE_LA_BIENVENIDA;
+
+/**
+ * Lo que quiere decir un botón nuestro, sin preguntárselo al modelo: el texto lo hemos escrito aquí
+ * y ya se sabe. Vale para los de la bienvenida y para los de la última respuesta. Nada, si el
+ * mensaje lo ha escrito el cliente a su manera.
+ */
+export function entenderBoton(mensaje: string, anterior: string, ficha: Ficha) {
+  const dice = mensaje.trim();
+  let clave = DE_LA_BIENVENIDA[dice];
+  const ofrecidos = opcionesDe(anterior, ficha).flatMap(({ botones }) => botones);
+  if (!clave && ofrecidos.some((uno) => uno.dice === dice)) {
+    clave = DE_LA_CITA.find(([patron]) => patron.test(dice))?.[1];
+  }
+  if (!clave) return undefined;
+  return {
+    peticiones: [{ pide: dice, clave }],
+    servicio: ficha.servicios.find(({ nombre }) => nombre === dice)?.id ?? '',
+    nombre: dice.match(/^A nombre de (.+)$/)?.[1] ?? '',
+  };
+}
+
 export function opcionesDe(respuesta: string, ficha: Ficha): GrupoDeBotones[] {
   const usted = ficha.tono.tratamiento === 'usted';
   const segun = (deTu: string, deUsted: string) => (usted ? deUsted : deTu);
@@ -123,6 +162,9 @@ export function opcionesDe(respuesta: string, ficha: Ficha): GrupoDeBotones[] {
     return alFinal(...ficha.servicios.map(({ nombre }) => nombre));
   }
 
+  if (final.includes('«quiero otra cita»')) {
+    return alFinal('Quiero otra cita', 'Quiero mover mi cita', 'Quiero cancelar mi cita');
+  }
   const nombre = respuesta.match(/«(a nombre de [^»]+)»\.$/m)?.[1];
   if (nombre) return alFinal(mayuscula(nombre));
   // Quien ha pulsado «Mover mi cita» sin tener ninguna necesita por dónde salir.
