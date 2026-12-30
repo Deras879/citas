@@ -801,6 +801,22 @@ export const CASOS: Caso[] = [
     ],
   },
   {
+    nombre: 'ahi-no',
+    titulo: 'El teléfono que rechaza no se guarda en el aviso: se le pide otro',
+    turnos: () => [
+      { cliente: 'quiero hablar con el mecánico', debe: [/¿Qué necesitas/], nunca: [AVISADO] },
+      {
+        cliente: 'es que la rueda sigue floja, pero no me llaméis al 600000103',
+        debe: [/600000103 no/, /¿En qué teléfono o correo/],
+        nunca: [AVISADO],
+      },
+      { cliente: 'a ana.ruiz@correo.example tampoco', nunca: [AVISADO] },
+      { cliente: 'al 600 000 200 sí', debe: [AVISADO, /600000200/] },
+    ],
+    agenda: [],
+    avisos: [{ contacto: '600000200', motivo: [/la rueda sigue floja/], frases: [/600000103/] }],
+  },
+  {
     nombre: 'bienvenida-tras-reservar',
     titulo: 'Con una cita reservada, los botones de la bienvenida siguen sirviendo',
     turnos: (ficha) => {
