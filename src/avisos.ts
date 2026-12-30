@@ -396,7 +396,7 @@ export function crearAvisos({
       ...leido,
       /** No da ninguno que valga, pero habla de alguno. */
       sinDar: !leido.contacto && Boolean(dudoso || rechazados.length),
-      deAcuerdo: rechazados.length && !dudoso ? `De acuerdo, ${rechazados.join(' y ')} no.` : '',
+      deAcuerdo: rechazados.length && !dudoso ? 'De acuerdo, ahí no.' : '',
     };
   }
 
@@ -417,18 +417,24 @@ export function crearAvisos({
     return `${antes}${donde} Todavía no he guardado ningún aviso.`;
   }
   /** Se le enseña siempre: puede venir de unos mensajes atrás, y el dueño leerá justo eso. */
-  const citar = (motivos: string[]) => {
+  const citar = ({ estado }: TurnoAviso, motivos: string[]) => {
     // Con «¿La reservo?» se reconoce el resumen de una cita: eso no puede salir de lo que escribe.
     const todo = motivos
       .join(' / ')
       .replace(/\s+/g, ' ')
-      .replace(/¿(?=La (?:reservo|muevo|cancelo)\?)/g, '');
+      .replace(/¿(?=La (?:reservo|muevo|cancelo)\?)/g, '')
+      // El contacto que ha rechazado no se le repite: parecería que es el que se va a usar.
+      .replace(/\S+@\S*[^\s.,;:!?]|\+?\d[\d\s().-]{4,}\d/g, (uno) =>
+        estado.vetados.includes(uno.includes('@') ? uno : uno.replace(/[\s().-]/g, ''))
+          ? '(contacto)'
+          : uno,
+      );
     return todo.length > LARGO_DE_UNA_CITA
       ? `«${todo.slice(0, LARGO_DE_UNA_CITA).trimEnd()}…»`
       : `«${todo}»`;
   };
-  const conLoContado = ({ motivos }: EnCurso) =>
-    `Puedo dejarle un aviso al dueño con lo que me ${segun('has', 'ha')} contado: ${citar(motivos)}. Si es por otra cosa, ${segun('dímela', 'dígamela')}.`;
+  const conLoContado = (turno: TurnoAviso, { motivos }: EnCurso) =>
+    `Puedo dejarle un aviso al dueño con lo que me ${segun('has', 'ha')} contado: ${citar(turno, motivos)}. Si es por otra cosa, ${segun('dímela', 'dígamela')}.`;
 
   function abrir(turno: TurnoAviso, datos: Partial<EnCurso>): EnCurso {
     const { estado, vez } = turno;
@@ -454,7 +460,7 @@ export function crearAvisos({
     const { contacto = '' } = curso;
     if (!contacto || vetado(turno, contacto)) {
       curso.contacto = undefined;
-      return pedirContacto(turno, curso, `De acuerdo, ${contacto} no.`);
+      return pedirContacto(turno, curso, 'De acuerdo, ahí no.');
     }
     const nombre = curso.nombre ?? conocido?.nombre;
     const habia = estado.hecho;
@@ -476,7 +482,7 @@ export function crearAvisos({
     estado.rechazado = false;
     const que = habia
       ? `Aviso actualizado. ${alAnadir ?? `He añadido lo que me ${segun('dices', 'dice')} al que ya estaba guardado, sin crear otro.`}`
-      : `Aviso guardado. El dueño verá lo que me ${segun('has', 'ha')} contado, ${citar(motivos)}, y lo último que hemos hablado, para que no ${segun('tengas', 'tenga')} que repetirlo.`;
+      : `Aviso guardado. El dueño verá lo que me ${segun('has', 'ha')} contado, ${citar(turno, motivos)}, y lo último que hemos hablado, para que no ${segun('tengas', 'tenga')} que repetirlo.`;
     return `${que}\n\nContacto: ${contacto}\n\n${siCorrePrisa}${retomar()}`;
   }
 
@@ -521,7 +527,7 @@ export function crearAvisos({
       return `${conElEquipo} También puedo dejarle un aviso al dueño para que ${segun('te', 'le')} conteste. ¿Qué ${segun('necesitas', 'necesita')}, y en qué teléfono o correo puede ${segun('contestarte', 'contestarle')}?`;
     }
     if (curso.contacto) return guardar(turno, curso);
-    return pedirContacto(turno, curso, mal ?? `${deAcuerdo} ${conLoContado(curso)}`.trim());
+    return pedirContacto(turno, curso, mal ?? `${deAcuerdo} ${conLoContado(turno, curso)}`.trim());
   }
 
   const yaEsta = ({ estado, vez, retomar }: TurnoAviso) => {
@@ -590,7 +596,7 @@ export function crearAvisos({
         // Se le enseña antes de guardarlo, aunque ya haya dado el contacto.
         curso.propuesto = curso.contacto ?? curso.propuesto;
         curso.contacto = undefined;
-        return pedirContacto(turno, curso, conLoContado(curso));
+        return pedirContacto(turno, curso, conLoContado(turno, curso));
       }
       if (NO_ES_ESO.test(sinContacto)) {
         curso.motivos = [];
@@ -621,7 +627,11 @@ export function crearAvisos({
       curso.veces = 0;
       if (curso.contacto) return guardar(turno, curso);
       if (noDaContacto(texto) && !sinDar) return cerrar(turno, true);
-      return pedirContacto(turno, curso, mal ?? `${deAcuerdo} ${conLoContado(curso)}`.trim());
+      return pedirContacto(
+        turno,
+        curso,
+        mal ?? `${deAcuerdo} ${conLoContado(turno, curso)}`.trim(),
+      );
     }
 
     if (curso.contacto) {
@@ -800,7 +810,7 @@ export function crearAvisos({
     return pedirContacto(
       turno,
       curso,
-      `${lamento} Yo no puedo resolverlo desde aquí, pero sí dejarle un aviso al dueño con lo que me ${segun('has', 'ha')} contado, ${citar(motivos)}, para que ${segun('te', 'le')} conteste una persona.`,
+      `${lamento} Yo no puedo resolverlo desde aquí, pero sí dejarle un aviso al dueño con lo que me ${segun('has', 'ha')} contado, ${citar(turno, motivos)}, para que ${segun('te', 'le')} conteste una persona.`,
     );
   }
 

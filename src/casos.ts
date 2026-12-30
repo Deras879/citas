@@ -807,7 +807,7 @@ export const CASOS: Caso[] = [
       { cliente: 'quiero hablar con el mecánico', debe: [/¿Qué necesitas/], nunca: [AVISADO] },
       {
         cliente: 'es que la rueda sigue floja, pero no me llaméis al 600000103',
-        debe: [/600000103 no/, /¿En qué teléfono o correo/],
+        debe: [/ahí no/, /al \(contacto\)/, /¿En qué teléfono o correo/],
         nunca: [AVISADO],
       },
       { cliente: 'a ana.ruiz@correo.example tampoco', nunca: [AVISADO] },

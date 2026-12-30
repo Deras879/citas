@@ -170,7 +170,7 @@ test('el teléfono de su cita, si lo rechaza, ni se propone ni se guarda', () =>
 test('rechazar el contacto de un aviso ya guardado pide otro y lo cambia', () => {
   const { di, agenda } = empezar();
   di('dile al dueño que la rueda sigue floja, 600000103', DUENO);
-  assert.match(di('al 600000103 ya no me llaméis', NADA), /600000103 no\..*¿En qué teléfono/);
+  assert.match(di('al 600000103 ya no me llaméis', NADA), /ahí no\..*¿En qué teléfono/);
   assert.match(di('600000200', NADA), /^Aviso actualizado/);
   assert.equal(agenda.avisos()[0]?.contacto, '600000200');
 });
