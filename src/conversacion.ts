@@ -1,6 +1,15 @@
 import { z } from 'zod';
 import type { Agenda, Cita, HorasLibres } from './agenda.ts';
-import { crearAvisos, type EstadoAviso, pideAviso, sinAvisos, type TurnoAviso } from './avisos.ts';
+import {
+  crearAvisos,
+  cuentaAlgo,
+  type EstadoAviso,
+  nombraAlEquipo,
+  pideAviso,
+  seQueja,
+  sinAvisos,
+  type TurnoAviso,
+} from './avisos.ts';
 import {
   CAMBIA_CUANDO,
   COMO_ESTABA,
@@ -481,6 +490,83 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     return `${cita.fecha} ${cita.hora}` <= `${fecha} ${hora}`;
   };
 
+  /**
+   * Los datos para la cita que trae un mensaje: días, horas, teléfono y nombre. Es la única lectura:
+   * quien decide si un mensaje va para la cita o para un aviso mira lo mismo que quien los apunta.
+   */
+  function leerMensaje(sesion: Sesion, mensaje: string, entendido: Entendido) {
+    const { borrador, hecha } = sesion;
+    const texto = normalizar(mensaje);
+    const loEspera = Boolean(borrador) && sesion.espera === 'datos';
+    /** Se le ha hablado de un servicio y ofrecido cita: lo que conteste es para pedirla. */
+    const trasOferta = !borrador && !hecha && Boolean(sesion.servicioHablado);
+    const unNumero = trasOferta && /^\D{0,12}\d{1,2}\W*$/.test(texto);
+    const marcado = marcarNombres(mensaje, entendido.nombre, { propias, loEspera });
+    const leido = leer(marcado, {
+      hoy: hoy(),
+      espera: borrador ? sesion.espera : unNumero ? 'dia' : undefined,
+      periodo: borrador?.periodo,
+      ofrecidas: borrador && !borrador.fecha ? borrador.ofrecidas : [],
+      elegidas: [borrador?.fecha ?? '', borrador?.hora ?? ''],
+      anterior: hecha?.cita.fecha,
+      horasVistas: borrador?.horasVistas,
+      hablada: borrador?.hablada,
+      telefono: borrador?.telefono,
+    });
+    const actual = borrador ? borrador.nombre : hecha?.cita.nombre;
+    const nombre = leerNombre(mensaje, {
+      propias,
+      loEspera,
+      propuesto: entendido.nombre,
+      actual,
+      pregunta: PREGUNTA.test(texto),
+      cambia: CAMBIA.test(texto),
+      telefono: Boolean(leido.telefono),
+      conServicio: Boolean(borrador?.servicio),
+      aMedias: Boolean(borrador),
+      resto: leido.resto,
+    });
+    const { rechaza, rechazaDias, descarta, elige, cualquierDia, fechaRara } = leido;
+    const { telefono, telefonoDudoso, telefonoMal, telefonoNo } = leido;
+    return {
+      leido,
+      nombre,
+      actual,
+      trasOferta,
+      loEspera,
+      /** Dice algo de cuándo, además de los días y las horas: «ninguno», «a primera hora». */
+      hablaDeCuando: Boolean(
+        rechaza.length ||
+          rechazaDias.length ||
+          descarta.length ||
+          elige ||
+          cualquierDia ||
+          fechaRara ||
+          (borrador && /\bningun[oa]\b|\bes(?:e|os) dias?\b|\besas? horas?\b/.test(texto)),
+      ),
+      diceQuienEs: Boolean(
+        telefono || telefonoDudoso || telefonoMal || telefonoNo || nombre.nombre || nombre.posible,
+      ),
+    };
+  }
+
+  /** Si el mensaje contesta a lo que se le preguntaba de la cita, crea el modelo lo que crea. */
+  function daDatosDeLaCita(sesion: Sesion, mensaje: string, entendido: Entendido): boolean {
+    const { borrador, gestion, aviso, vez } = sesion;
+    const datos = leerMensaje(sesion, mensaje, entendido);
+    const { nombre, trasOferta, loEspera } = datos;
+    // Si además se le acaba de ofrecer un aviso, un teléfono puede ser para eso.
+    const ofrecido = aviso.curso && vez - aviso.curso.vez === 1;
+    if (!borrador && !gestion?.suya && !(trasOferta && !ofrecido)) return false;
+    if (seQueja(normalizar(mensaje))) return false;
+    if (datos.hablaDeCuando) return true;
+    if (!datos.diceQuienEs) return false;
+    if (nombraAlEquipo(mensaje)) return false;
+    // «pau font 600000012», antes de que se le pida: con tan pocas palabras no cuenta otra cosa.
+    const palabras = palabrasDe(mensaje).filter((una) => !/\d/.test(una));
+    return loEspera || palabras.length <= 4 || !cuentaAlgo(mensaje, nombre.nombre);
+  }
+
   /** Lo que el aviso al dueño necesita saber de este mensaje y de lo que hay a medias. */
   function turnoDelAviso(
     sesion: Sesion,
@@ -545,8 +631,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
           periodo ||
           rango ||
           nombrados(texto).length ||
-          // Se le ha pedido el nombre y el teléfono de la cita, y los está dando.
-          (borrador && sesion.espera === 'datos' && entendido.nombre),
+          daDatosDeLaCita(sesion, limpio, entendido),
       ),
       libre: !borrador && (!gestion || esperaCodigo(sesion)),
       conocido: {
@@ -1386,37 +1471,10 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     }
 
     const texto = normalizar(mensaje);
-    const loEspera = Boolean(borrador) && sesion.espera === 'datos';
-    /** Se le ha hablado de un servicio y ofrecido cita: lo que conteste es para pedirla. */
-    const trasOferta = !borrador && !hecha && Boolean(sesion.servicioHablado);
-    const unNumero = trasOferta && /^\D{0,12}\d{1,2}\W*$/.test(texto);
-    const marcado = marcarNombres(mensaje, entendido.nombre, { propias, loEspera });
-    const leido = leer(marcado, {
-      hoy: hoy(),
-      espera: borrador ? sesion.espera : unNumero ? 'dia' : undefined,
-      periodo: borrador?.periodo,
-      ofrecidas: borrador && !borrador.fecha ? borrador.ofrecidas : [],
-      elegidas: [borrador?.fecha ?? '', borrador?.hora ?? ''],
-      anterior: hecha?.cita.fecha,
-      horasVistas: borrador?.horasVistas,
-      hablada: borrador?.hablada,
-      telefono: borrador?.telefono,
-    });
+    const datos = leerMensaje(sesion, mensaje, entendido);
+    const { leido, nombre, actual, trasOferta } = datos;
     const claves = new Set(entendido.peticiones.map((una) => una.clave));
     const pregunta = PREGUNTA.test(texto);
-    const actual = borrador ? borrador.nombre : hecha?.cita.nombre;
-    const nombre = leerNombre(mensaje, {
-      propias,
-      loEspera,
-      propuesto: entendido.nombre,
-      actual,
-      pregunta,
-      cambia: CAMBIA.test(texto),
-      telefono: Boolean(leido.telefono),
-      conServicio: Boolean(borrador?.servicio),
-      aMedias: Boolean(borrador),
-      resto: leido.resto,
-    });
     /** Donde se buscan los servicios: «Paz Cadena» no pide un cambio de cadena. */
     const sinSuNombre = normalizar(sinNombres(mensaje, [nombre.nombre, nombre.visto, actual]));
     const elModelo = entendido.servicio;
@@ -1490,7 +1548,14 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     // Un «no» al resumen puede ser solo que algo está mal: se pregunta antes de tirarlo todo.
     const soloNo = sesion.espera === 'si' && /^(?:pues )?no[.!]*$/.test(texto);
     // El modelo lo marca también en «no quiero X, quiero Y» y en alguna pregunta.
-    const traeOtraCosa = daDatos || cambiaAlgo || pideCita || pregunta || OTRO_MOMENTO.test(texto);
+    const traeOtraCosa =
+      daDatos ||
+      datos.hablaDeCuando ||
+      datos.diceQuienEs ||
+      cambiaAlgo ||
+      pideCita ||
+      pregunta ||
+      OTRO_MOMENTO.test(texto);
     if (borrador && claves.has('dejarlo') && !traeOtraCosa && !soloNo) return dejar(sesion);
 
     const partes: string[] = [];
@@ -1710,6 +1775,12 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       if (!yaDicho && algoHay && (partes.length || sesion.espera !== 'si')) partes.push(algoMas());
       if (!yaDicho && !algoHay && !pideCita && !soloRepite && !DE_LA_RESERVA.test(sinSignos(texto)))
         partes.push(sinDato);
+    }
+    // «rosa pi», en minúsculas y sin que el modelo lo vea: se pregunta, y se dice cómo confirmarlo.
+    if (nombre.posible && !cita.nombre) {
+      partes.push(
+        `No sé si «${nombre.posible}» es el nombre para la cita. Si lo es, ${segun('contesta', 'conteste')} «a nombre de ${nombre.posible}».`,
+      );
     }
     const atascado = borrador && !cambios.length && !partes.length && !listar && !soloRepite;
     if (atascado) {

@@ -58,6 +58,13 @@ const RECLAMA = new RegExp(
   'u',
 );
 
+/** Lo que dice suena a queja, sin contar con lo que crea el modelo. */
+export const seQueja = (texto: string) =>
+  ENFADO.test(texto) || ATASCO.test(texto) || RECLAMA.test(texto);
+const EQUIPO = new RegExp(`\\b${QUIEN}\\b`, 'u');
+/** Nombra al dueño, al mecánico o a una persona cualquiera. */
+export const nombraAlEquipo = (mensaje: string) => EQUIPO.test(normalizar(mensaje));
+
 /** No quiere dar un teléfono ni un correo, o no tiene. */
 const NO_DA_CONTACTO =
   /\b(?:no|ni|tampoco|nunca|paso de|sin)\b(?: \p{L}+){0,5}? (?:telefonos?|movil|numeros?|correos?|email|mail|contacto|datos|doy|dare|dar\p{L}*|deis|dejar(?:lo|os|te|le)?|dejo)\b|\banonim\p{L}*|\bprefiero (?:no\b|que no)|\bno (?:quiero|hace falta|necesito) que (?:me|nos) (?:llam|escrib|contest|contact)\p{L}*/u;
@@ -70,6 +77,9 @@ const LO_DEJA = (() => {
     '(?:gracias|muchas gracias|por favor|anda|ya|igual|en paz|asi|entonces|mejor|hombre|tranquil[oa])';
   return new RegExp(`^${delante}${nada}(?:[ ,.!]+(?:${nada}|${detras}))*[ .!]*$`, 'u');
 })();
+/** Se despide. Vale con erratas: el modelo no siempre lo marca. */
+const SE_DESPIDE =
+  /^(?:(?:ok|vale|bueno|pues|nada|no|muchas|mil)[ ,.!]+)*(?:gra[csz]+ias?|adios|chao|hasta (?:luego|otra|pronto|manana))\b(?:[ ,.!]+(?:gracias|adios|hasta luego|a ti|por todo|igualmente))*[ .!]*$/;
 const YA_LO_TIENE =
   /\b(?:el|al|a) (?:mismo|de siempre|mio|de (?:la|mi) (?:cita|reserva)|que (?:ya )?(?:tienes|teneis|tienen|os di|te di|di|he dado|deje))\b|\b(?:ya (?:lo|la|os lo|te lo) (?:tienes|teneis|tienen|di|he dado|deje)|ese mismo|ahi mismo)\b/;
 const PARA_QUE =
@@ -137,7 +147,7 @@ export function leerContacto(mensaje: string, hoy: string, propios: Propios): Co
 }
 
 /** Si, además de pedir el aviso o dar su contacto, cuenta para qué es. */
-function cuentaAlgo(limpio: string, nombre = ''): boolean {
+export function cuentaAlgo(limpio: string, nombre = ''): boolean {
   const suyas = new Set(palabrasDe(nombre));
   const texto = normalizar(sinDictar(limpio).replace(CORREO, ' ')).replace(PIDE, ' ');
   const quedan = palabrasDe(texto).filter(
@@ -393,6 +403,11 @@ export function crearAvisos({
       if (LO_DEJA.test(texto) && !contacto) return cerrar(turno, false);
       if (NO_DA_CONTACTO.test(texto) && !curso.contacto && !cuentaAlgo(limpio, nombre)) {
         return cerrar(turno, true);
+      }
+      // «Grasias» no es lo que hay que decirle al dueño.
+      const seDespide = SE_DESPIDE.test(texto) || turno.claves.has('despedida');
+      if (seDespide && !contacto && !curso.motivos.length && !cuentaAlgo(limpio, nombre)) {
+        return cerrar(turno, false);
       }
       const dice = !si && (cuentaAlgo(limpio, nombre) || (!contacto && !mal));
       if (dice) curso.motivos.push(limpio);

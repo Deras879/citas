@@ -208,6 +208,13 @@ test('quien ha pulsado «Mover mi cita» sin tener ninguna puede salir de ahí',
   assert.match(charla.escribir('en realidad quiero una'), /¿Qué servicio/);
 });
 
+test('un nombre en minúsculas que nadie más reconoce se confirma con un botón', () => {
+  const charla = charlar();
+  charla.escribir('Un pinchazo el martes a las 10');
+  charla.escribir('rosa pi', ['persona']);
+  assert.match(charla.pulsar('A nombre de Rosa Pi'), /¿Qué teléfono me dejas, Rosa Pi/);
+});
+
 test('tras saludar y tras ver los servicios se puede pedir cita', () => {
   for (const mensaje of ['hola', '¿Qué servicios y precios hay?']) {
     const charla = charlar();

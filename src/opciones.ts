@@ -123,6 +123,8 @@ export function opcionesDe(respuesta: string, ficha: Ficha): GrupoDeBotones[] {
     return alFinal(...ficha.servicios.map(({ nombre }) => nombre));
   }
 
+  const nombre = respuesta.match(/«(a nombre de [^»]+)»\.$/m)?.[1];
+  if (nombre) return alFinal(mayuscula(nombre));
   // Quien ha pulsado «Mover mi cita» sin tener ninguna necesita por dónde salir.
   if (/necesito su código, las diez/.test(respuesta)) {
     return alFinal('No tengo el código', 'Quiero una cita nueva');

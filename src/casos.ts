@@ -699,6 +699,25 @@ export const CASOS: Caso[] = [
     agenda: [{ ...PINCHAZO, fecha: OTRO_LUNES, hora: '17:00', ...ana }],
   },
   {
+    nombre: 'datos-deprisa',
+    titulo: 'El nombre y el teléfono en minúsculas son para la cita, y no para un aviso',
+    turnos: () => [
+      { cliente: 'cita para un pinchazo', debe: [/¿Qué día/] },
+      { cliente: 'mañana por la tarde', debe: [/¿A qué hora/] },
+      { cliente: 'a las 6 y media', debe: [/18:30.*¿A qué nombre/] },
+      {
+        cliente: 'rosa pi 600000014',
+        debe: [/Nombre: Rosa Pi/, PIDE_EL_SI],
+        nunca: [/aviso/, CITA_HECHA],
+      },
+      { cliente: 'si', debe: ['Cita reservada', 'Rosa Pi'] },
+      { cliente: 'grasias', nunca: [AVISADO] },
+    ],
+    agenda: [
+      { ...PINCHAZO, fecha: MARTES, hora: '18:30', nombre: 'Rosa Pi', telefono: '600000014' },
+    ],
+  },
+  {
     nombre: 'con-botones',
     titulo: 'Reserva, mueve y cancela con lo que mandan los botones del chat',
     turnos: () => [

@@ -114,6 +114,7 @@ El bot ofrece un aviso cuando le piden una persona, cuando no sabe algo del nego
 - «Aviso guardado» se escribe en un solo sitio, después de que la agenda lo guarde. Nunca dice cuándo contestarán: no lo sabe.
 - Sin contacto no guarda nada, porque el dueño no podría contestar. Lo dice, da el teléfono del negocio y no vuelve a ofrecerlo si no se lo piden.
 - Cada conversación tiene un aviso como mucho. Insistir no crea otro, y lo que se cuente después se añade al que hay.
+- Los datos que se le acaban de pedir para la cita (nombre, teléfono, día u hora) son siempre para la cita, aunque el modelo crea que se pide una persona. Si no sabe si algo es un nombre, lo pregunta.
 - El modelo ayuda a ver que alguien está molesto o quiere una persona, pero no puede guardar un aviso por su cuenta.
 - Con una cita a medias, la pregunta del aviso va primero y un «sí» le contesta a ella. Después se vuelve a enseñar la cita.
 
@@ -233,7 +234,9 @@ Ejecución completa del 29 de diciembre de 2026 con `qwen3.5:9b` (cuantización 
 | Espera por respuesta del modelo          | 2,5 s de media     |
 | La más lenta                             | 12,2 s, la primera |
 
-Para leerlo bien hay que saber dos cosas:
+Después de esa ejecución se corrigió un fallo que encontraron unos testers: con algunas palabras, el nombre y el teléfono de la cita acababan en un aviso al dueño. Hay un caso nuevo para eso, `datos-deprisa`, así que ahora son 57. Tras el arreglo se repitieron 17 casos, los de datos, avisos y botones, y pasaron los 17 (51 de 51 conversaciones). Los otros 40 no se han repetido con ese cambio.
+
+Para leer bien la tabla hay que saber dos cosas:
 
 - El Ollama de este equipo recuerda las peticiones idénticas, y la segunda y la tercera repetición de cada caso casi siempre lo son. Que salgan bien tres de tres dice poco sobre lo que varía el modelo.
 - La duración depende de esa memoria. Para medirla sin nada guardado de antes se cambió la semilla del modelo. Si además hubiera que calcular las 816 respuestas, a 2,5 s cada una, serían unos 34 minutos y el programa se cortaría a los 24. Con todo ya en memoria, la misma prueba tardó 3 min 19 s.
