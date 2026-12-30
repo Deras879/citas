@@ -718,6 +718,33 @@ export const CASOS: Caso[] = [
     ],
   },
   {
+    nombre: 'llamadme-al',
+    titulo: '«Llamadme al…» da el teléfono de la cita, y no deja ningún aviso',
+    turnos: () => [
+      { cliente: 'quiero cita para un pinchazo el miércoles a las 11', debe: [/¿A qué nombre/] },
+      {
+        cliente: 'Sara Mora, llamadme al 600 000 041',
+        debe: [/Nombre: Sara Mora/, /600000041/, PIDE_EL_SI],
+        nunca: [AVISADO, CITA_HECHA],
+      },
+      {
+        cliente: 'mejor llamadme al trabajo, 600 000 047, pero por la tarde',
+        debe: [/Hora: 11:00/, /600000047/, PIDE_EL_SI],
+        nunca: [AVISADO, CITA_HECHA],
+      },
+      { cliente: 'sí', debe: ['Cita reservada', '600000047'], nunca: [AVISADO] },
+    ],
+    agenda: [
+      {
+        ...PINCHAZO,
+        fecha: '2027-02-03',
+        hora: '11:00',
+        nombre: 'Sara Mora',
+        telefono: '600000047',
+      },
+    ],
+  },
+  {
     nombre: 'bienvenida-tras-reservar',
     titulo: 'Con una cita reservada, los botones de la bienvenida siguen sirviendo',
     turnos: (ficha) => {

@@ -47,6 +47,7 @@ import {
   type Rango,
   sumarDias,
 } from './lectura.ts';
+import { separarLlamada } from './llamada.ts';
 import {
   esDeOtro,
   hablaDeOtros,
@@ -451,9 +452,10 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
   }: z.infer<typeof esquemaTurno>): string {
     const sesion = sesionDe(clave);
     const boton = entenderBoton(mensaje, sesion.dicho, ficha);
-    const entendido = boton ?? corregirAveria(sesion, mensaje, dado.entendido);
+    let entendido = boton ?? corregirAveria(sesion, mensaje, dado.entendido);
     if (esDeLaBienvenida(mensaje)) cambiarDeTema(sesion, mensaje);
     const leidos = leerCodigos(mensaje, esperaCodigo(sesion));
+    const loEscrito = leidos.limpio;
     const aMedias = Boolean(sesion.aviso.curso?.pedido);
     const alDia = vez === sesion.vez && !aMedias;
     // Reservar pide además que lo último que se le ha enseñado sea ese resumen, y no el de mover o
@@ -465,14 +467,20 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       sesion.citaAjena = sesion.vez;
     }
     const { aviso } = sesion;
-    avisos.guardarFrase(aviso, 'cliente', leidos.limpio);
+    avisos.guardarFrase(aviso, 'cliente', loEscrito);
+    const paraLaCita = boton ? undefined : apartarLlamada(sesion, loEscrito, entendido);
+    if (paraLaCita) {
+      leidos.limpio = paraLaCita.mensaje;
+      entendido = paraLaCita.entendido;
+    }
     const paraElAviso = {
       ...turnoDelAviso(sesion, mensaje, leidos, entendido, vez === sesion.vez),
       boton: Boolean(boton),
+      llamada: paraLaCita?.pide ? loEscrito : undefined,
     };
     const respuesta = avisos.ofrecer(
       paraElAviso,
-      avisos.atender(paraElAviso) ??
+      (paraLaCita ? undefined : avisos.atender(paraElAviso)) ??
         gestionar(sesion, leidos, entendido, alDia) ??
         contestar(sesion, leidos.limpio, entendido, alDia && enPantalla),
       aMedias,
@@ -487,7 +495,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       gestion.enDuda = loPendiente(gestion) === pendiente;
     }
     sesion.vez++;
-    sesion.historial = [...sesion.historial, { mensaje: leidos.limpio, entendido }].slice(
+    sesion.historial = [...sesion.historial, { mensaje: loEscrito, entendido }].slice(
       -MENSAJES_RECORDADOS,
     );
     return respuesta;
@@ -571,6 +579,46 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     };
   }
 
+  /**
+   * «Sara Mora, llamadme al 600 000 041», con una cita entre manos: los datos son para la cita y no
+   * se guarda ningún aviso. Que le llamen se le ofrece aparte. Nada, si no trae nada de la cita o si
+   * pide hablar con alguien: eso sí es para el aviso.
+   */
+  function apartarLlamada(sesion: Sesion, mensaje: string, entendido: Entendido) {
+    const { borrador, gestion, aviso, espera, vez } = sesion;
+    if (aviso.curso?.pedido || gestion || seQueja(normalizar(mensaje))) return undefined;
+    const conHora = Boolean(borrador) && (espera === 'datos' || espera === 'si');
+    const { mensaje: resto, pide } = separarLlamada(mensaje, conHora);
+    const texto = normalizar(resto);
+    const datos = leerMensaje(sesion, resto, entendido);
+    const { leido, nombre, trasOferta } = datos;
+    if (pideAviso(resto) || (pide && nombraAlEquipo(mensaje))) {
+      // Se le deja el aviso, y lo que ha dicho para la cita no se le vuelve a preguntar.
+      if (borrador && espera === 'datos') {
+        borrador.nombre ??= nombre.nombre;
+        borrador.telefono ??= leido.telefono;
+      }
+      return undefined;
+    }
+    if (!texto || texto === normalizar(mensaje)) return undefined;
+    const pideCita = [RESERVA, QUIERE_HUECO, QUIERE_UNA].some((patron) => patron.test(texto));
+    // Si se le acaba de ofrecer un aviso, el teléfono puede ser para eso.
+    const ofrecido = aviso.curso && vez - aviso.curso.vez === 1;
+    if (!borrador && !pideCita && !(trasOferta && !ofrecido)) return undefined;
+    const { fechas, horas, periodo, rango } = leido;
+    const deLaCita =
+      pideCita ||
+      datos.diceQuienEs ||
+      datos.hablaDeCuando ||
+      Boolean(fechas.length || horas.length || periodo || rango || nombrados(texto).length);
+    if (pide && !deLaCita) return undefined;
+    // El modelo ha oído la llamada, que ya está apartada.
+    const peticiones = entendido.peticiones.filter(
+      ({ clave }) => !/^(?:persona|contacto|queja|dejarlo|sin_dato|cita_existente)$/.test(clave),
+    );
+    return { mensaje: resto, pide, entendido: { ...entendido, peticiones } };
+  }
+
   /** Si el mensaje contesta a lo que se le preguntaba de la cita, crea el modelo lo que crea. */
   function daDatosDeLaCita(sesion: Sesion, mensaje: string, entendido: Entendido): boolean {
     const { borrador, gestion, aviso, vez } = sesion;
@@ -595,7 +643,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     { codigos, mal, limpio }: CodigosLeidos,
     entendido: Entendido,
     alDia: boolean,
-  ): Omit<TurnoAviso, 'boton'> {
+  ): Omit<TurnoAviso, 'boton' | 'llamada'> {
     const { borrador, gestion, hecha } = sesion;
     const texto = normalizar(limpio);
     const traeCodigo = codigos.length > 0 || mal;

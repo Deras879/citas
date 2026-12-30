@@ -194,6 +194,8 @@ export type TurnoAviso = {
   /** Lo escribió viendo la última respuesta. */
   alDia: boolean;
   mensaje: string;
+  /** Pide que le llamen mientras da los datos de la cita. Se le ofrece, y no se guarda nada. */
+  llamada?: string;
   /** Ha pulsado un botón nuestro: repetirlo no es que no se le entienda. */
   boton: boolean;
   /** El mensaje sin códigos de cita. */
@@ -597,6 +599,10 @@ export function crearAvisos({
     const { estado, limpio, claves, vez, libre } = turno;
     const anterior = estado.ultima;
     estado.ultima = respuesta;
+    if (turno.llamada) {
+      abrir(turno, { motivos: [turno.llamada], pedido: false });
+      return `Si además de la cita ${segun('quieres', 'quiere')} pedir que ${segun('te', 'le')} llamen, ${conPalabras}.\n\n${respuesta}`;
+    }
     const { curso, hecho } = estado;
     if (curso?.pedido || curso?.vez === vez) {
       // Ha preguntado otra cosa con el aviso a medias: se contesta, y se le recuerda.
