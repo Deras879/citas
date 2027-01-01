@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{negocio}}: página del dueño</title>
+    <link rel="icon" href="/rueda.svg" type="image/svg+xml" />
+    <link rel="preload" href="/letra/barlow-400.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/letra/barlow-600.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/taller.css" />
+    <link rel="stylesheet" href="/dueno.css" />
+    <script type="module" src="/dueno.js"></script>
+  </head>
+  <body data-vista="cargando">
+    <header class="banda">
+      <div class="barra">
+        <p class="negocio">{{negocio}}</p>
+        <p id="conexion" role="status"></p>
+        <button id="salir" class="discreto" type="button" hidden>Salir</button>
+      </div>
+      <div class="frente">
+        <svg id="reloj" class="reloj" viewBox="0 0 200 200" role="img" aria-label="Rueda del taller"></svg>
+        <form id="entrada" hidden>
+          <h1>La agenda del taller</h1>
+          <label for="clave">Clave</label>
+          <div class="fila">
+            <input id="clave" name="clave" type="password" maxlength="200" autocomplete="current-password" autocapitalize="none" spellcheck="false" aria-describedby="pega" />
+            <button id="ver-clave" class="discreto" type="button" aria-pressed="false" aria-label="Ver la clave">Ver</button>
+          </div>
+          <button type="submit">Entrar</button>
+          <p id="pega" role="alert"></p>
+        </form>
+        <section id="siguiente" aria-labelledby="cuando" hidden>
+          <h1 id="cuando" tabindex="-1">Siguiente cita</h1>
+          <p class="hora"></p>
+          <div class="ficha">
+            <p class="quien"></p>
+            <p class="que"></p>
+            <a class="telefono" href="tel:">Teléfono</a>
+            <p class="en-curso"></p>
+          </div>
+        </section>
+        <a id="llamada" href="#avisos" hidden>
+          <strong class="cuantos"></strong>
+          <span class="letrero">Avisos</span>
+          <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+        </a>
+      </div>
+    </header>
+    <main hidden>
+      <section class="agenda" aria-label="Citas">
+        <div class="mandos">
+          <fieldset class="pestanas">
+            <legend class="solo-lector">Qué citas ver</legend>
+            <button id="ver-hoy" type="button" aria-pressed="true">Hoy <span class="cifra"></span></button>
+            <button id="ver-semana" type="button" aria-pressed="false">Semana <span class="cifra"></span></button>
+          </fieldset>
+          <div id="paso" hidden>
+            <button id="antes" class="flecha" type="button" aria-label="Semana anterior"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg></button>
+            <button id="despues" class="flecha" type="button" aria-label="Semana siguiente"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6" /></svg></button>
+          </div>
+        </div>
+        <h2 id="titulo-agenda">Hoy</h2>
+        <p id="apertura"></p>
+        <div id="hoy">
+          <ol class="citas"></ol>
+          <p class="vacio" hidden></p>
+        </div>
+        <div id="semana" hidden></div>
+      </section>
+      <section id="avisos" class="avisos" aria-labelledby="titulo-avisos">
+        <h2 id="titulo-avisos" tabindex="-1">Avisos sin atender</h2>
+        <p id="hecho" tabindex="-1" hidden>
+          <span></span>
+          <button id="deshacer" class="discreto" type="button">Deshacer</button>
+        </p>
+        <ol id="pendientes"></ol>
+        <p class="vacio" hidden>Ninguno. Cuando el bot no pueda ayudar a alguien, lo verás aquí.</p>
+        <button id="mas-avisos" class="discreto" type="button" hidden></button>
+        <details id="atendidos" hidden>
+          <summary>
+            <svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6" /></svg>
+            <span></span>
+          </summary>
+          <ol></ol>
+        </details>
+      </section>
+      <section class="cambios" aria-labelledby="titulo-cambios">
+        <h2 id="titulo-cambios">Últimos cambios</h2>
+        <ol id="cambios"></ol>
+        <p class="vacio" hidden>Nadie ha pedido, movido ni cancelado citas en los últimos siete días.</p>
+        <button id="mas-cambios" class="discreto" type="button" hidden></button>
+      </section>
+    </main>
+    <p id="novedad" class="solo-lector" role="status"></p>
+    <noscript>Esta página necesita JavaScript.</noscript>
+  </body>
+</html>

@@ -1,0 +1,1081 @@
+html {
+  overflow-x: clip;
+  background: var(--papel);
+  scrollbar-gutter: stable;
+}
+
+body {
+  --margen: max(16px, 50% - 37rem);
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--cuadro-oscuro);
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+h2 {
+  font-size: 1.6rem;
+}
+
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+.icono {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.discreto {
+  min-height: 44px;
+  padding-inline: 14px;
+  border: 2px solid #6d878d;
+  background: none;
+  color: var(--cuadro);
+}
+
+.vacio {
+  padding-block: 16px;
+  color: var(--tinta-suave);
+}
+
+/* --- La rueda del día --- */
+
+.reloj {
+  display: block;
+  flex: none;
+  fill: none;
+}
+
+.reloj * {
+  transform-box: view-box;
+  transform-origin: center;
+}
+
+.llanta {
+  stroke: #4b8390;
+  stroke-width: 3;
+}
+
+.abierto path {
+  stroke: #2f7584;
+  stroke-width: 22;
+}
+
+.ocupado path {
+  stroke: #fff;
+  stroke-width: 22;
+  transition: stroke 0.3s;
+}
+
+.ocupado .pasada {
+  stroke: #7fa9b2;
+}
+
+.ocupado .siguiente,
+.reflector {
+  stroke: var(--reflectante);
+}
+
+.reflector {
+  display: none;
+  stroke-width: 22;
+}
+
+.radios path {
+  stroke: #4b8390;
+  stroke-width: 1.5;
+}
+
+.cifras text {
+  fill: var(--bruma);
+  font-size: 15px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.aguja {
+  stroke: #fff;
+  stroke-width: 4;
+  stroke-linecap: round;
+  transition: transform 0.5s var(--asentar);
+}
+
+.reloj:not(.con-hora) .aguja {
+  display: none;
+}
+
+.eje {
+  fill: #fff;
+}
+
+/* --- Cabecera: lo que se ve de un vistazo --- */
+
+.banda {
+  padding: 12px var(--margen) 28px;
+  color: #fff;
+}
+
+.barra {
+  display: flex;
+  gap: 4px 16px;
+  align-items: center;
+  min-height: 44px;
+}
+
+.negocio {
+  margin-right: auto;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+#conexion {
+  color: var(--bruma);
+  font-size: 0.95rem;
+}
+
+#conexion.perdida {
+  padding: 4px 12px;
+  border-radius: 6px;
+  background: var(--papel);
+  color: var(--fallo);
+  font-weight: 600;
+}
+
+.banda .discreto {
+  border-color: #6fa0ab;
+  color: #fff;
+}
+
+.frente {
+  display: grid;
+  grid-template-columns: 300px 1fr auto;
+  gap: 0 48px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.frente > .reloj {
+  width: 100%;
+}
+
+#cuando {
+  color: var(--bruma);
+  font-size: 1.35rem;
+}
+
+#cuando:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.sin-cita #cuando {
+  color: #fff;
+  font-size: 2rem;
+}
+
+.hora {
+  font-size: 7.5rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.quien {
+  font-size: 2.1rem;
+  font-weight: 600;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.nombre-largo .quien {
+  font-size: 1.45rem;
+}
+
+.que {
+  margin-top: 4px;
+  font-size: 1.2rem;
+  overflow-wrap: anywhere;
+}
+
+.telefono {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 44px;
+  padding-inline: 14px;
+  border: 2px solid #6d878d;
+  border-radius: 8px;
+  color: var(--cuadro);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  transition: background-color 0.15s;
+}
+
+#siguiente .telefono {
+  margin-top: 12px;
+  border-color: #6fa0ab;
+  color: #fff;
+}
+
+.en-curso {
+  margin-top: 12px;
+  color: var(--bruma);
+  overflow-wrap: anywhere;
+}
+
+#llamada {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: center;
+  width: 176px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--reflectante);
+  color: var(--tinta);
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  transition: background-color 0.15s;
+}
+
+#llamada .cuantos {
+  font-size: 4rem;
+  line-height: 1;
+}
+
+#llamada .icono {
+  margin-top: 8px;
+}
+
+#llamada.en-paz {
+  border: 2px solid #6fa0ab;
+  background: none;
+  color: #fff;
+}
+
+#llamada.en-paz .cuantos {
+  display: none;
+}
+
+/* --- Entrada --- */
+
+[data-vista="cargando"] .frente,
+[data-vista="entrada"] .frente {
+  flex: 1;
+  grid-template-columns: 320px minmax(0, 24rem);
+  justify-content: center;
+}
+
+[data-vista="cargando"] .banda,
+[data-vista="entrada"] .banda {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+:is([data-vista="cargando"], [data-vista="entrada"]) .reloj :is(.cifras, .aguja) {
+  display: none;
+}
+
+:is([data-vista="cargando"], [data-vista="entrada"]) .reflector {
+  display: inline;
+}
+
+:is([data-vista="cargando"], [data-vista="entrada"]) .llanta {
+  stroke: #fff;
+  stroke-width: 22;
+}
+
+#entrada h1 {
+  margin-bottom: 20px;
+  font-size: 2.1rem;
+}
+
+.fila {
+  display: flex;
+  gap: 8px;
+}
+
+#entrada input {
+  color: var(--tinta);
+}
+
+/* Edge pone su propio ojo, y ya hay un botón para eso. */
+#clave::-ms-reveal {
+  display: none;
+}
+
+#entrada .discreto {
+  min-width: 6rem;
+}
+
+#entrada > button {
+  width: 100%;
+  margin-top: 12px;
+  background: var(--papel);
+  color: var(--cuadro-oscuro);
+}
+
+#entrada > button[aria-busy="true"] {
+  background: var(--bruma);
+}
+
+#pega {
+  min-height: 3em;
+  margin-top: 12px;
+  font-weight: 600;
+}
+
+/* --- La hoja: agenda, avisos y cambios --- */
+
+main {
+  display: grid;
+  flex: 1;
+  grid-template-areas: "agenda avisos" "agenda cambios";
+  grid-template-columns: minmax(0, 1fr) 24rem;
+  grid-template-rows: auto 1fr;
+  gap: 40px 56px;
+  padding: 28px var(--margen) 48px;
+  overflow-x: clip;
+  background: var(--papel);
+}
+
+.agenda {
+  grid-area: agenda;
+}
+
+.avisos {
+  grid-area: avisos;
+  scroll-margin-top: 16px;
+}
+
+.cambios {
+  grid-area: cambios;
+}
+
+#hoy,
+#semana,
+.citas,
+#pendientes,
+#cambios,
+#atendidos ol {
+  position: relative;
+}
+
+.mandos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+.pestanas {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  isolation: isolate;
+  min-width: 0;
+  border: 0;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--suelo);
+}
+
+.pestanas::before {
+  position: absolute;
+  z-index: -1;
+  inset: 4px 50% 4px 4px;
+  border-radius: 8px;
+  background: var(--cuadro);
+  content: "";
+  transition: transform 0.28s var(--asentar);
+}
+
+.pestanas:has(#ver-semana[aria-pressed="true"])::before {
+  transform: translateX(100%);
+}
+
+.pestanas button {
+  min-height: 44px;
+  padding-inline: 20px;
+  background: none;
+  color: var(--cuadro);
+}
+
+.pestanas button[aria-pressed="true"] {
+  color: #fff;
+}
+
+.cifra {
+  margin-left: 4px;
+  font-weight: 400;
+}
+
+#paso {
+  display: flex;
+  gap: 8px;
+}
+
+.flecha {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  padding: 0;
+}
+
+.flecha[aria-disabled="true"] {
+  background: var(--suelo);
+  color: #6d878d;
+  cursor: default;
+}
+
+#apertura {
+  color: var(--tinta-suave);
+}
+
+.citas {
+  margin-top: 12px;
+}
+
+.cita {
+  position: relative;
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr) auto;
+  gap: 4px 20px;
+  align-items: center;
+  min-height: 84px;
+  padding: 12px 0 12px 16px;
+  border-top: 1px solid var(--linea);
+}
+
+.cita::before {
+  position: absolute;
+  inset: 8px auto 8px 0;
+  width: 6px;
+  border-radius: 3px;
+  background: var(--cuadro);
+  content: "";
+}
+
+.cita.pasada::before {
+  background: var(--linea);
+}
+
+.cita.siguiente::before {
+  background: var(--reflectante);
+}
+
+.horas strong {
+  display: block;
+  font-size: 2rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.horas span,
+.servicio,
+.hace {
+  color: var(--tinta-suave);
+}
+
+.nombre {
+  font-size: 1.2rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.servicio {
+  overflow-wrap: anywhere;
+}
+
+.momento {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--suelo);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.siguiente .momento {
+  background: var(--reflectante);
+}
+
+.en-curso .momento {
+  background: var(--cuadro);
+  color: #fff;
+}
+
+.pasada .momento {
+  padding: 0;
+  background: none;
+  color: var(--tinta-suave);
+  font-weight: 400;
+}
+
+li.en-curso {
+  margin-top: 0;
+  color: inherit;
+}
+
+.pasada :is(.horas strong, .nombre) {
+  color: var(--tinta-suave);
+}
+
+/* --- Semana: cada día con su rueda --- */
+
+#semana {
+  margin-top: 12px;
+}
+
+.dia {
+  border-top: 1px solid var(--linea);
+}
+
+.dia-cabeza {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  min-height: 80px;
+  padding-block: 10px;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary {
+  border-radius: 8px;
+  cursor: pointer;
+  list-style: none;
+  transition: background-color 0.15s;
+}
+
+summary .icono {
+  color: var(--cuadro);
+  transition: transform 0.28s var(--asentar);
+}
+
+[open] > summary .icono {
+  transform: rotate(90deg);
+}
+
+.dia-nombre {
+  font-size: 1.25rem;
+}
+
+.dia-resumen {
+  color: var(--tinta-suave);
+}
+
+.ya-paso .dia-nombre {
+  color: var(--tinta-suave);
+}
+
+.dia .reloj :is(.radios, .cifras, .aguja, .eje) {
+  display: none;
+}
+
+.dia .llanta {
+  stroke: #9db3b7;
+  stroke-width: 6;
+}
+
+.dia .abierto path {
+  stroke: #b9ccd0;
+  stroke-width: 28;
+}
+
+.dia .ocupado path {
+  stroke: var(--cuadro);
+  stroke-width: 28;
+}
+
+.dia .ocupado .pasada {
+  stroke: #7d979d;
+}
+
+.dia .ocupado .siguiente {
+  stroke: var(--reflectante);
+}
+
+.dia .citas {
+  margin: 0 0 20px 76px;
+}
+
+.dia .cita {
+  min-height: 72px;
+}
+
+.dia .horas strong {
+  font-size: 1.5rem;
+}
+
+/* --- Avisos --- */
+
+#titulo-avisos {
+  scroll-margin-top: 16px;
+}
+
+#hecho {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 8px;
+  background: var(--suelo);
+}
+
+#hecho span {
+  flex: 1 1 12rem;
+  overflow-wrap: anywhere;
+}
+
+.aviso {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--suelo);
+}
+
+.aviso-cabeza {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.aviso .motivo {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.aviso .motivo.entero {
+  display: block;
+}
+
+.aviso .discreto,
+.aviso .telefono {
+  background: var(--papel);
+}
+
+/* Llamar sí espera a que se asiente, como los botones (`toques.js`). */
+.asentando .aviso .telefono {
+  opacity: 0.6;
+}
+
+.leer {
+  justify-self: start;
+}
+
+.ampliado {
+  font-weight: 600;
+}
+
+.contactos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.contactos .atender {
+  flex: 1 1 auto;
+  min-height: 44px;
+}
+
+.contactos span {
+  overflow-wrap: anywhere;
+}
+
+.charla summary,
+#atendidos summary {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 44px;
+  color: var(--cuadro);
+  font-weight: 600;
+}
+
+.frases {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 24rem;
+  padding-block: 8px;
+  overflow: hidden auto;
+  scrollbar-color: #9db3b7 transparent;
+  scrollbar-width: thin;
+}
+
+.frases .mensaje {
+  max-width: 92%;
+  padding-inline: 12px;
+  font-size: 1rem;
+}
+
+.fallo {
+  color: var(--fallo);
+  font-weight: 600;
+}
+
+.fallo:empty {
+  display: none;
+}
+
+#mas-avisos,
+#mas-cambios {
+  margin-top: 12px;
+}
+
+#atendidos {
+  margin-top: 12px;
+}
+
+.atendido {
+  padding-block: 12px;
+  border-top: 1px solid var(--linea);
+}
+
+.atendido .motivo,
+.atendido .contacto {
+  overflow: hidden;
+  color: var(--tinta-suave);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.atendido .nombre {
+  font-size: 1.05rem;
+}
+
+.atendido button {
+  margin-top: 8px;
+}
+
+/* --- Últimos cambios --- */
+
+#cambios {
+  margin-top: 12px;
+}
+
+.cambio {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 10px 4px;
+  border-top: 1px solid var(--linea);
+}
+
+.cambio .icono {
+  margin-top: 2px;
+  color: var(--cuadro);
+}
+
+.cancelada .icono,
+.cancelada .que-ha-pasado strong {
+  color: var(--fallo);
+}
+
+.que-ha-pasado {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  justify-content: space-between;
+}
+
+.cambio .nombre {
+  font-size: 1.05rem;
+}
+
+.cambio .servicio {
+  font-weight: 400;
+}
+
+.cuando {
+  font-variant-numeric: tabular-nums;
+}
+
+.cuando del {
+  color: var(--tinta-suave);
+}
+
+.cuando ins {
+  margin-left: 6px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.cuando-y-telefono {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.enlace {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  color: var(--cuadro);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .discreto:not([aria-busy="true"]):hover,
+  .telefono:hover,
+  summary:hover {
+    background: var(--suelo);
+  }
+
+  .pestanas button:not([aria-pressed="true"]):hover {
+    background: #d2e0e2;
+  }
+
+  .flecha[aria-disabled="true"]:hover {
+    background: var(--suelo);
+  }
+
+  .aviso :is(.discreto, .telefono, summary):hover {
+    background: #d2e0e2;
+  }
+
+  .banda .discreto:not([aria-busy="true"]):hover,
+  #siguiente .telefono:hover,
+  #llamada.en-paz:hover {
+    background: var(--cuadro);
+  }
+
+  #entrada > button:not([aria-busy="true"]):hover {
+    background: var(--suelo);
+  }
+
+  #llamada:hover {
+    background: #ffc825;
+  }
+}
+
+/* --- Anchos --- */
+
+@media (max-width: 1100px) {
+  main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "agenda" "avisos" "cambios";
+    grid-template-rows: none;
+  }
+
+  .frente {
+    grid-template-columns: 220px 1fr auto;
+    gap: 0 32px;
+  }
+
+  .hora {
+    font-size: 5.5rem;
+  }
+
+  #llamada {
+    width: 144px;
+  }
+}
+
+@media (max-width: 640px) {
+  .banda {
+    padding-bottom: 20px;
+  }
+
+  .barra {
+    flex-wrap: wrap;
+  }
+
+  /* La rueda y la hora, juntas; debajo, quién viene y los avisos, a todo lo ancho. */
+  [data-vista="panel"] .frente {
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 0 16px;
+  }
+
+  [data-vista="panel"] #siguiente {
+    display: contents;
+  }
+
+  #cuando {
+    grid-column: 1 / -1;
+    margin-bottom: 8px;
+  }
+
+  .sin-cita #cuando {
+    grid-column: 2;
+    order: 1;
+    font-size: 1.5rem;
+  }
+
+  [data-vista="panel"] #reloj {
+    order: 1;
+  }
+
+  .hora {
+    order: 2;
+    font-size: min(4.9rem, 23vw);
+  }
+
+  .ficha {
+    grid-column: 1 / -1;
+    order: 3;
+    margin-top: 12px;
+  }
+
+  .quien {
+    font-size: 1.7rem;
+  }
+
+  .nombre-largo .quien {
+    font-size: 1.25rem;
+  }
+
+  #llamada {
+    flex-direction: row;
+    grid-column: 1 / -1;
+    gap: 10px;
+    order: 4;
+    width: 100%;
+    margin-top: 16px;
+    padding: 8px 16px;
+    border-radius: 8px;
+  }
+
+  #llamada .cuantos {
+    font-size: 2rem;
+  }
+
+  #llamada .icono {
+    margin: 0 0 0 auto;
+  }
+
+  .cifras {
+    display: none;
+  }
+
+  [data-vista="cargando"] .frente,
+  [data-vista="entrada"] .frente {
+    grid-template-columns: minmax(0, 24rem);
+    gap: 24px;
+    align-content: center;
+  }
+
+  :is([data-vista="cargando"], [data-vista="entrada"]) #reloj {
+    width: 176px;
+  }
+
+  main {
+    padding-top: 20px;
+  }
+
+  .pestanas button {
+    padding-inline: 12px;
+  }
+
+  .cita {
+    grid-template-columns: 5rem minmax(0, 1fr);
+    gap: 8px 12px;
+    align-items: start;
+  }
+
+  .horas strong {
+    font-size: 1.75rem;
+  }
+
+  .cita .telefono {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .dia .citas {
+    margin-left: 0;
+  }
+}
+
+/* Con el teclado del móvil abierto, el campo y el botón tienen que seguir a la vista. */
+@media (max-height: 480px) {
+  [data-vista="entrada"] #reloj {
+    display: none;
+  }
+
+  [data-vista="entrada"] .frente {
+    grid-template-columns: minmax(0, 24rem);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-vista="cargando"] #reloj,
+  .esperando #reloj {
+    animation: girar 1.4s linear infinite;
+  }
+
+  #entrada {
+    animation: asomar 0.4s var(--asentar) both;
+  }
+
+  @supports selector(::details-content) {
+    details {
+      interpolate-size: allow-keywords;
+    }
+
+    details::details-content {
+      block-size: 0;
+      overflow: clip;
+      transition:
+        block-size 0.28s var(--asentar),
+        content-visibility 0.28s allow-discrete;
+    }
+
+    details[open]::details-content {
+      block-size: auto;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    /* biome-ignore lint/complexity/noImportantStyles: tiene que ganar a cualquier transición. */
+    transition: none !important;
+  }
+}
