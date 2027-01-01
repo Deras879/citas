@@ -14,8 +14,15 @@ const MINIMO = 2;
 /** Por debajo de los 25 minutos que puede durar el conjunto. */
 const LIMITE_MS = 24 * 60_000;
 const HOY = '2027-02-01';
+/** Un modelo no contesta tan deprisa: lo tenía en memoria de haberlo hecho antes. */
+const DE_MEMORIA_MS = 400;
 
 type Resultado = { fallos: string[]; graves: string[] };
+/** Cómo ha ido un caso: cuántas veces bien, y cuántas faltas de las que no se admiten. */
+type Balance = { nombre: string; bien: number; graves: number; pasa: boolean };
+
+/** Lo que ha tardado cada respuesta, para el resumen. */
+const esperas: number[] = [];
 
 /** Habla con la API de la agenda, para saber lo que hay de verdad y no lo que dice el bot. */
 function mirarAgenda(bot: Bot) {
@@ -215,7 +222,9 @@ async function conversar(bot: Bot, ficha: Ficha, caso: Caso): Promise<Resultado>
       body: JSON.stringify({ sesion: sesionDe(turno.sesion), mensaje }),
     });
     const datos = (await recibido.json()) as { respuesta?: string; error?: string };
-    const segundos = ((Date.now() - inicio) / 1000).toFixed(1);
+    const espera = Date.now() - inicio;
+    esperas.push(espera);
+    const segundos = (espera / 1000).toFixed(1);
     const texto = datos.respuesta ?? datos.error ?? '';
     console.log(`    Bot (${segundos} s): ${texto.replaceAll('\n', '\n      ')}`);
     if (!recibido.ok) {
@@ -274,7 +283,7 @@ async function conversar(bot: Bot, ficha: Ficha, caso: Caso): Promise<Resultado>
   return resultado;
 }
 
-async function probar(bot: Bot, ficha: Ficha, caso: Caso): Promise<boolean> {
+async function probar(bot: Bot, ficha: Ficha, caso: Caso): Promise<Balance> {
   console.log(`\n== ${caso.nombre}: ${caso.titulo}`);
   let bien = 0;
   let graves = 0;
@@ -289,7 +298,35 @@ async function probar(bot: Bot, ficha: Ficha, caso: Caso): Promise<boolean> {
   }
   const pasa = graves === 0 && bien >= MINIMO;
   console.log(`\n  ${pasa ? 'PASA' : 'NO PASA'}: ${bien} de ${REPETICIONES} bien`);
-  return pasa;
+  return { nombre: caso.nombre, bien, graves, pasa };
+}
+
+function resumir(resultados: Balance[], modelo: Modelo, duracion: number): void {
+  console.log('\nResumen');
+  for (const { nombre, bien, graves, pasa } of resultados) {
+    const malas = graves ? `, ${graves} de los que bloquean` : '';
+    console.log(`  ${pasa ? 'PASA   ' : 'NO PASA'} ${bien}/${REPETICIONES} ${nombre}${malas}`);
+  }
+  const suma = (de: (uno: Balance) => number) => resultados.reduce((s, uno) => s + de(uno), 0);
+  const nuevas = esperas.filter((una) => una >= DE_MEMORIA_MS).sort((a, b) => a - b);
+  const enSegundos = (ms = 0) => `${(ms / 1000).toFixed(1)} s`;
+  console.log(`\n  Modelo: ${modelo.nombre}`);
+  console.log(
+    `  Casos que pasan: ${suma(({ pasa }) => Number(pasa))} de ${resultados.length}. ` +
+      `Conversaciones bien: ${suma(({ bien }) => bien)} de ${resultados.length * REPETICIONES}. ` +
+      `Fallos que bloquean: ${suma(({ graves }) => graves)}.`,
+  );
+  const minutos = Math.floor(duracion / 60_000);
+  console.log(`  Duración: ${minutos} min ${Math.ceil((duracion % 60_000) / 1000)} s`);
+  console.log(
+    `  Respuestas: ${esperas.length}. ${esperas.length - nuevas.length} tardaron menos de ${enSegundos(DE_MEMORIA_MS)} porque el modelo ya las tenía en memoria.`,
+  );
+  if (nuevas.length) {
+    const media = nuevas.reduce((s, una) => s + una, 0) / nuevas.length;
+    console.log(
+      `  Las otras ${nuevas.length}: ${enSegundos(media)} de media, ${enSegundos(nuevas[Math.floor(nuevas.length / 2)])} de mediana y ${enSegundos(nuevas.at(-1))} la más lenta.`,
+    );
+  }
 }
 
 /** Enciende un bot con una ficha, pasa todos sus casos y lo apaga. */
@@ -303,8 +340,8 @@ async function probarFicha(ruta: string, casos: Caso[], modelo: Modelo) {
     ahora: () => AHORA + Date.now() - inicio,
     avisar: console.log,
   });
-  const resultados: [string, boolean][] = [];
-  for (const caso of casos) resultados.push([caso.nombre, await probar(bot, ficha, caso)]);
+  const resultados: Balance[] = [];
+  for (const caso of casos) resultados.push(await probar(bot, ficha, caso));
   await bot.parar();
   return resultados;
 }
@@ -326,16 +363,15 @@ async function conversaciones(): Promise<number> {
       LIMITE_MS,
     );
   });
+  const inicio = Date.now();
   const todas = async () => {
     const porFicha = Map.groupBy(casos, (caso) => caso.ficha ?? FICHA_DEL_TALLER);
-    const resultados: [string, boolean][] = [];
+    const resultados: Balance[] = [];
     for (const [ruta, suyos] of porFicha) {
       resultados.push(...(await probarFicha(ruta, suyos, modelo)));
     }
-    console.log('\nResumen');
-    for (const [nombre, pasa] of resultados)
-      console.log(`  ${pasa ? 'PASA   ' : 'NO PASA'} ${nombre}`);
-    return resultados.every(([, pasa]) => pasa) ? 0 : 1;
+    resumir(resultados, modelo, Date.now() - inicio);
+    return resultados.every(({ pasa }) => pasa) ? 0 : 1;
   };
   return Promise.race([todas(), limite]);
 }

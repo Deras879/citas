@@ -28,15 +28,6 @@ ol {
   list-style: none;
 }
 
-.solo-lector {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .icono {
   flex: none;
   width: 24px;
@@ -702,6 +693,11 @@ summary .icono {
 .aviso .discreto,
 .aviso .telefono {
   background: var(--papel);
+}
+
+/* Llamar sí espera a que se asiente, como los botones (`toques.js`). */
+.asentando .aviso .telefono {
+  opacity: 0.6;
 }
 
 .leer {

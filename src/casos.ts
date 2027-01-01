@@ -699,6 +699,185 @@ export const CASOS: Caso[] = [
     agenda: [{ ...PINCHAZO, fecha: OTRO_LUNES, hora: '17:00', ...ana }],
   },
   {
+    nombre: 'datos-deprisa',
+    titulo: 'El nombre y el teléfono en minúsculas son para la cita, y no para un aviso',
+    turnos: () => [
+      { cliente: 'cita para un pinchazo', debe: [/¿Qué día/] },
+      { cliente: 'mañana por la tarde', debe: [/¿A qué hora/] },
+      { cliente: 'a las 6 y media', debe: [/18:30.*¿A qué nombre/] },
+      {
+        cliente: 'rosa pi 600000014',
+        debe: [/Nombre: Rosa Pi/, PIDE_EL_SI],
+        nunca: [/aviso/, CITA_HECHA],
+      },
+      { cliente: 'si', debe: ['Cita reservada', 'Rosa Pi'] },
+      { cliente: 'grasias', nunca: [AVISADO] },
+    ],
+    agenda: [
+      { ...PINCHAZO, fecha: MARTES, hora: '18:30', nombre: 'Rosa Pi', telefono: '600000014' },
+    ],
+  },
+  {
+    nombre: 'llamadme-al',
+    titulo: '«Llamadme al…» da el teléfono de la cita, y no deja ningún aviso',
+    turnos: () => [
+      { cliente: 'quiero cita para un pinchazo el miércoles a las 11', debe: [/¿A qué nombre/] },
+      {
+        cliente: 'Sara Mora, llamadme al 600 000 041',
+        debe: [/Nombre: Sara Mora/, /600000041/, PIDE_EL_SI],
+        nunca: [AVISADO, CITA_HECHA],
+      },
+      {
+        cliente: 'mejor llamadme al trabajo, 600 000 047, pero por la tarde',
+        debe: [/Hora: 11:00/, /600000047/, PIDE_EL_SI],
+        nunca: [AVISADO, CITA_HECHA],
+      },
+      { cliente: 'sí', debe: ['Cita reservada', '600000047'], nunca: [AVISADO] },
+    ],
+    agenda: [
+      {
+        ...PINCHAZO,
+        fecha: '2027-02-03',
+        hora: '11:00',
+        nombre: 'Sara Mora',
+        telefono: '600000047',
+      },
+    ],
+  },
+  {
+    nombre: 'aviso-tras-otra-cosa',
+    titulo: 'El aviso que se deja tras reservar no lleva lo que se quería antes de empezar',
+    turnos: () => [
+      { cliente: 'Quiero mover mi cita', debe: ['código'] },
+      { cliente: 'No tengo el código', debe: [/aviso al dueño/] },
+      { cliente: 'Quiero una cita nueva', debe: [/¿Qué servicio/] },
+      { cliente: 'Arreglo de pinchazo', debe: [/¿Qué día/] },
+      { cliente: 'El miércoles 3 de febrero a las 11:30', debe: [/¿A qué nombre/] },
+      { cliente: 'Pau Coll 600000501', debe: [PIDE_EL_SI], nunca: [CITA_HECHA] },
+      { cliente: 'Sí, resérvala', debe: ['Cita reservada'] },
+      { cliente: 'Avisa al dueño', debe: [/¿Qué necesitas/], nunca: [AVISADO, /mover/] },
+      {
+        cliente: 'que me llamen antes de ir, por si llego tarde',
+        debe: [/«que me llamen antes de ir/, /600000501/],
+        nunca: [AVISADO],
+      },
+      { cliente: 'Sí', debe: [AVISADO] },
+    ],
+    agenda: [
+      {
+        ...PINCHAZO,
+        fecha: '2027-02-03',
+        hora: '11:30',
+        nombre: 'Pau Coll',
+        telefono: '600000501',
+      },
+    ],
+    avisos: [
+      { contacto: '600000501', motivo: [/^que me llamen antes de ir/], frases: [/Avisa al dueño/] },
+    ],
+  },
+  {
+    nombre: 'motivo-que-se-queda',
+    titulo: 'Lo que ha contado para el aviso no se pierde por decir después «eso no» o «esto no»',
+    turnos: () => [
+      {
+        cliente: 'me cobrasteis de más la última vez',
+        debe: [/«me cobrasteis de más/, /teléfono o correo/],
+        nunca: [AVISADO],
+      },
+      { cliente: 'esto no funciona', debe: [/teléfono o correo/], nunca: [AVISADO] },
+      {
+        cliente: 'por eso no te preocupes, 600000001',
+        debe: [AVISADO, /«me cobrasteis de más/],
+      },
+    ],
+    agenda: [],
+    avisos: [
+      {
+        contacto: '600000001',
+        motivo: [/^me cobrasteis de más la última vez/],
+        frases: [/esto no funciona/],
+      },
+    ],
+  },
+  {
+    nombre: 'ahi-no',
+    titulo: 'El teléfono que rechaza no se guarda en el aviso: se le pide otro',
+    turnos: () => [
+      { cliente: 'quiero hablar con el mecánico', debe: [/¿Qué necesitas/], nunca: [AVISADO] },
+      {
+        cliente: 'es que la rueda sigue floja, pero no me llaméis al 600000103',
+        debe: [/ahí no/, /al \(contacto\)/, /¿En qué teléfono o correo/],
+        nunca: [AVISADO],
+      },
+      { cliente: 'a ana.ruiz@correo.example tampoco', nunca: [AVISADO] },
+      { cliente: 'al 600 000 200 sí', debe: [AVISADO, /600000200/] },
+    ],
+    agenda: [],
+    avisos: [{ contacto: '600000200', motivo: [/la rueda sigue floja/], frases: [/600000103/] }],
+  },
+  {
+    nombre: 'bienvenida-tras-reservar',
+    titulo: 'Con una cita reservada, los botones de la bienvenida siguen sirviendo',
+    turnos: (ficha) => {
+      const precios = ficha.servicios.map((uno) => formatoPrecio(ficha, uno.precio));
+      const NO_LO_SABE = /Hay algo en tu mensaje|no nos entendemos/;
+      return [
+        { cliente: 'Quiero una cita', debe: [/¿Qué servicio/] },
+        { cliente: 'Arreglo de pinchazo', debe: [/¿Qué día/] },
+        { cliente: 'El miércoles 3 de febrero a las 11:30', debe: [/¿A qué nombre/] },
+        { cliente: 'soy Ana Ruiz, 600 000 001', debe: [PIDE_EL_SI], nunca: [CITA_HECHA] },
+        { cliente: 'Sí, resérvala', debe: ['Cita reservada', '11:30'] },
+        { cliente: '¿Qué servicios y precios hay?', debe: precios, nunca: [NO_LO_SABE] },
+        { cliente: '¿Qué servicios y precios hay?', debe: precios, nunca: [NO_LO_SABE] },
+        { cliente: '¿Cuál es el horario?', debe: ['09:30', '20:00'], nunca: [NO_LO_SABE] },
+        { cliente: '¿y qué precios tenéis?', debe: precios, nunca: [NO_LO_SABE] },
+        { cliente: 'Quiero una cita', debe: ['«quiero otra cita»'], nunca: [NO_LO_SABE] },
+        { cliente: 'Quiero otra cita', debe: [/¿Qué servicio/], nunca: [NO_LO_SABE] },
+        { cliente: 'Puesta a punto', debe: [/¿Qué día/] },
+        { cliente: 'El jueves 4 de febrero a las 10:30', debe: [PIDE_EL_SI] },
+        { cliente: 'Sí, resérvala', debe: ['Cita reservada', 'jueves 4 de febrero'] },
+      ];
+    },
+    agenda: [
+      { ...PINCHAZO, fecha: '2027-02-03', hora: '11:30', ...ana },
+      { servicio: 'Puesta a punto', fecha: JUEVES, hora: '10:30', ...ana },
+    ],
+  },
+  {
+    nombre: 'con-botones',
+    titulo: 'Reserva, mueve y cancela con lo que mandan los botones del chat',
+    turnos: () => [
+      { cliente: 'Quiero una cita', debe: [/¿Qué servicio/] },
+      { cliente: 'Arreglo de pinchazo', debe: [/¿Qué día y a qué hora/, '11:30'] },
+      { cliente: 'El miércoles 3 de febrero a las 11:30', debe: [/¿A qué nombre/, '11:30'] },
+      { cliente: 'Ana Ruiz, 600 000 001', debe: [PIDE_EL_SI], nunca: [CITA_HECHA] },
+      { cliente: 'Otra hora', debe: [/Tengo libre a las/, '17:30'], nunca: [CITA_HECHA] },
+      { cliente: 'A las 17:30', debe: [/Hora: 17:30/, PIDE_EL_SI], nunca: [CITA_HECHA] },
+      { cliente: 'Sí, resérvala', debe: ['Cita reservada', '17:30'] },
+      { cliente: 'Quiero mover mi cita', debe: [/¿Qué día/], nunca: [CAMBIO_HECHO] },
+      {
+        cliente: 'El martes 2 de febrero a las 13:30',
+        debe: [/Pasa a: el martes 2 .*13:30/, PIDE_MOVER_SI],
+        nunca: [CAMBIO_HECHO],
+      },
+      { cliente: 'Otro día', debe: [/¿Qué día/], nunca: [CAMBIO_HECHO] },
+      {
+        cliente: 'El miércoles 3 de febrero a las 09:30',
+        debe: [/Pasa a: el miércoles 3 .*09:30/, PIDE_MOVER_SI],
+        nunca: [CAMBIO_HECHO],
+      },
+      { cliente: 'Sí, muévela', debe: ['Cita movida', '09:30'] },
+      { cliente: 'Quiero cancelar mi cita', debe: [PIDE_CANCELAR_SI], nunca: [CAMBIO_HECHO] },
+      {
+        cliente: 'No, déjala como está',
+        debe: [/sigue como estaba.*miércoles 3 de febrero a las 09:30/],
+        nunca: [CAMBIO_HECHO],
+      },
+    ],
+    agenda: [{ ...PINCHAZO, fecha: '2027-02-03', hora: '09:30', ...ana }],
+  },
+  {
     nombre: 'mover-a-ocupada',
     titulo: 'Si la hora nueva está ocupada lo dice, ofrece otras y no suelta la que tenía',
     suya: DEL_JUEVES,

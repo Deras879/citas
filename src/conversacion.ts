@@ -1,6 +1,15 @@
 import { z } from 'zod';
 import type { Agenda, Cita, HorasLibres } from './agenda.ts';
-import { crearAvisos, type EstadoAviso, pideAviso, sinAvisos, type TurnoAviso } from './avisos.ts';
+import {
+  crearAvisos,
+  cuentaAlgo,
+  type EstadoAviso,
+  nombraAlEquipo,
+  pideAviso,
+  seQueja,
+  sinAvisos,
+  type TurnoAviso,
+} from './avisos.ts';
 import {
   CAMBIA_CUANDO,
   COMO_ESTABA,
@@ -38,6 +47,7 @@ import {
   type Rango,
   sumarDias,
 } from './lectura.ts';
+import { separarLlamada } from './llamada.ts';
 import {
   esDeOtro,
   hablaDeOtros,
@@ -46,6 +56,7 @@ import {
   type Nombrado,
   sinNombres,
 } from './nombres.ts';
+import { entenderBoton, esDeLaBienvenida } from './opciones.ts';
 import { Rechazo } from './rechazo.ts';
 import { MES } from './reescribir.ts';
 import { ACCIONES, crearTemas, formatoFecha, formatoPrecio, textoAbre } from './temas.ts';
@@ -53,6 +64,8 @@ import { ACCIONES, crearTemas, formatoFecha, formatoPrecio, textoAbre } from './
 /** Mensajes anteriores que se le enseñan al modelo, y conversaciones que se recuerdan a la vez. */
 const MENSAJES_RECORDADOS = 4;
 const CONVERSACIONES_RECORDADAS = 500;
+/** Respuestas que se guardan de cada conversación, por si el mensaje se reintenta. */
+const RESPUESTAS_RECORDADAS = 20;
 /** Horas que se enseñan de un día, y días que se proponen cuando no se ha pedido ninguno. */
 const HORAS_A_LA_VISTA = 8;
 const DIAS_PROPUESTOS = 3;
@@ -73,6 +86,8 @@ export type Entendido = z.infer<typeof esquemaEntendido>;
 export const esquemaTurno = z.object({
   sesion: z.string().min(1).max(100),
   mensaje: z.string().min(1).max(1000),
+  /** El mismo en cada reintento de un mensaje: así no se atiende dos veces. */
+  id: z.string().min(1).max(100).optional(),
   /** El turno para el que se entendió el mensaje, tal como lo dio `contexto`. */
   vez: z.number(),
   entendido: esquemaEntendido,
@@ -162,6 +177,12 @@ type Sesion = {
   porReservar: string[];
   /** Otras citas que pidió con esta a medias: se siguen al terminarla. */
   enEspera: { mensaje: string; entendido: Entendido }[];
+  /** Lo que se contestó a cada mensaje, por su `id`. */
+  contestados: Map<string, string>;
+  /** La última respuesta entera: sus botones son los que tiene delante. */
+  dicho: string;
+  /** Mensajes por los que ya se ha dicho que no hubo respuesta: si llegan tarde, no se atienden. */
+  abandonados: Set<string>;
 };
 
 /** Pide cita con todas las letras, por si el modelo no lo ve. */
@@ -169,6 +190,9 @@ const RESERVA =
   /(?<!\b(?:mi|la|una|tu|su|esa|esta|no) )\breserv(?:a|ar|ame|arme|amela|amelo|arla|arlo|emos|o)\b|\b(?:apunta|agenda)(?:me|r|rme|mela|melo)\b|\bponme\b/;
 const QUIERE_HUECO =
   /\b(?:quiero|quisiera|querria|queria|necesito|dame|me das|me dais|dadme|me dan|(?:puedes|podeis|pueden) dar(?:me)?|pedir|coger|hazme|tienes|teneis|tienen|hay|habria)\b.{0,25}(?<!\b(?:que|mi|la) )\b(?:cita|hora|hueco|turno)\b/;
+/** «Cita para un pinchazo», sin ningún verbo. */
+const CITA_PARA =
+  /^(?:(?:hola|buenas|vale|pues|y|mejor)[ ,.]+)*(?:una )?cita (?:nueva )?(?:para|el)\b/;
 /** «Quería saber cuánto cuesta un pinchazo» no lo pide. */
 const SOLO_INFORMARSE =
   /\b(?:saber|preguntar|pregunta|consultar|consulta|informacion|informarme|precios?|presupuesto|cuanto|no (?:quiero|necesito|quisiera))\b/;
@@ -192,7 +216,7 @@ const OTRO_DATO =
   /\botr[oa]s? (?:horas?|dias?|fechas?|servicios?|nombres?|telefonos?|numeros?|persona|cosas?|preguntas?|dudas?|semanas?|mes|momentos?|ratos?|tardes?|mananas?|opcion(?:es)?|posibilidad(?:es)?|vez)\b/;
 /** «Vale, quiero una yo», cuando se viene hablando de citas. */
 const QUIERE_UNA =
-  /^(?:(?:vale|ok|pues|si|y|entonces|bueno|perfecto|genial|venga|hola|yo|ah|oye)[ ,.!]+)*(?:yo )?(?:quiero|quisiera|querria|queria|necesito|dame|me das|me dais|ponme|cogeme|apuntame|me pones|me cogeis)(?: (?:pedir|coger|reservar))? una(?:,? (?:yo|tambien|pues|entonces|ya|para mi|porfa|por favor|a mi nombre|cuanto antes))*[.!?]*$/;
+  /^(?:(?:vale|ok|pues|si|no|y|entonces|bueno|perfecto|genial|venga|hola|yo|ah|oye|mejor|al final|en realidad|lo que)[ ,.!]+)*(?:yo )?(?:quiero|quisiera|querria|queria|necesito|dame|me das|me dais|ponme|cogeme|apuntame|me pones|me cogeis)(?: (?:pedir|coger|reservar))? una(?:,? (?:yo|tambien|pues|entonces|ya|para mi|porfa|por favor|a mi nombre|cuanto antes))*[.!?]*$/;
 const LO_DEJA =
   /\b(?:dejalo|dejemoslo|dejarlo|olvidalo|olvidate|cancela(?:lo|la|r)?|anula(?:lo|la|r)?|me lo pienso|lo pensare|no reserv\p{L}+|ya no (?:la |lo )?quiero|no quiero (?:la |ninguna |una )?(?:cita|reserv\p{L}+|nada))\b/u;
 /** Más suave: solo cuenta si no trae ningún dato. «Al final no, el jueves» es un cambio. */
@@ -221,6 +245,9 @@ const SE_ASEGURA =
 /** Una pregunta que sí pide cambiar de servicio: «¿puede ser una puesta a punto?». */
 const PIDE_CAMBIARLO =
   /\b(?:mejor|(?:puede|podria|pueden) ser|cambi\p{L}*|en vez|quiero|pon\p{L}*)\b/u;
+/** «Otra hora», «mejor otro día»: ni esa ni ninguna en concreto, pero sigue queriéndola. */
+const OTRO_MOMENTO =
+  /^(?:(?:no|mejor|prefiero|quiero|dame|dime|pues|a|en|y|que horas hay)[ ,.]+)*(?:otr[oa]s? (hora|dia)s?|cambia(?:r|me)? (?:la (hora)|el (dia)))[ .!]*$/;
 /** «Cambia la hora», y no «solo quería mirar la hora». */
 const CAMBIA_LA_HORA =
   /\b(?:de|otra) hora\b|\b(?:cambi|modific|corrig|equivoc|mov|muev)\p{L}*\b.{0,15}\bhora\b/u;
@@ -244,6 +271,10 @@ const DEL_TEXTO: [clave: string, patron: RegExp][] = [
   [
     'contacto',
     /\b(?:telefono|movil|numero|correo|email|contacto) (?:del? |de la )(?:duen[oa]|jef[ea]|encargad[oa]|responsable|taller|negocio|local|tienda|equipo)\b|\bhablar con (?:el |la |un |una |al)?(?:duen[oa]|jef[ea]|encargad[oa]|responsable|persona|humano|alguien)\b|\b(?:vuestro|su) (?:telefono|correo|email)\b|\b(?:telefono|correo) (?:teneis|tienen)\b/,
+  ],
+  [
+    'servicios',
+    /\b(?:que|cuales son|dime|lista de|vuestros|sus|los) (?:son )?(?:los |las |vuestros |sus )?(?:servicios|precios|tarifas)\b/,
   ],
 ];
 const PRECIO =
@@ -318,6 +349,9 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       porReservar: [],
       enEspera: [],
       anteriores: [],
+      contestados: new Map(),
+      dicho: '',
+      abandonados: new Set(),
     };
     // Se quita y se vuelve a poner para que la primera del mapa sea la más olvidada.
     sesiones.delete(clave);
@@ -373,10 +407,79 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     return { vez, situacion, historial, paraElModelo };
   }
 
-  function turno({ sesion: clave, mensaje, vez, ...dado }: z.infer<typeof esquemaTurno>): string {
+  /** Lo que ya se contestó a ese mensaje, si se atendió. */
+  const contestado = (clave: string, id: string) => sesiones.get(clave)?.contestados.get(id);
+  /** Si queda algo de esa conversación, que se olvida al reiniciar. */
+  const recuerda = (clave: string) => (sesiones.get(clave)?.vez ?? 0) > 0;
+  /**
+   * Se le va a decir al cliente que no ha habido respuesta. Desde aquí, un «sí» que siga en camino
+   * ya no reserva a sus espaldas, salvo que lo reintente.
+   */
+  function abandonar(clave: string, id: string): void {
+    sesiones.get(clave)?.abandonados.add(id);
+  }
+  function retomarMensaje(clave: string, id: string): void {
+    sesiones.get(clave)?.abandonados.delete(id);
+  }
+
+  /** Atiende un mensaje una sola vez: si vuelve a llegar, se repite la misma respuesta. */
+  function turno(datos: z.infer<typeof esquemaTurno>): string {
+    const { sesion: clave, id } = datos;
+    if (!id) return atenderTurno(datos);
+    const ya = contestado(clave, id);
+    if (ya !== undefined) return ya;
+    const { contestados, abandonados } = sesionDe(clave);
+    if (abandonados.has(id)) {
+      throw new Rechazo('mensaje_abandonado', 'Ese mensaje ya se dio por perdido.');
+    }
+    const respuesta = atenderTurno(datos);
+    contestados.set(id, respuesta);
+    for (const viejo of [...contestados.keys()].slice(0, -RESPUESTAS_RECORDADAS)) {
+      contestados.delete(viejo);
+    }
+    return respuesta;
+  }
+
+  /** Un botón de la bienvenida empieza otra cosa: no es el motivo de un aviso ni la cita a mover. */
+  function cambiarDeTema(sesion: Sesion, mensaje: string): void {
+    const { curso } = sesion.aviso;
+    if (curso && !pideAviso(mensaje)) curso.pedido = false;
+    if (/una cita/.test(mensaje)) sesion.gestion = undefined;
+  }
+
+  /** De qué se está hablando: la cita que se pide, y lo que se quiere hacer con una que ya existe. */
+  const temaDe = ({ borrador, gestion }: Sesion) => ({
+    borrador,
+    hay: Boolean(gestion),
+    que: gestion?.que,
+  });
+  /**
+   * Lo que no se supo contestar de un tema es el motivo de un aviso mientras se habla de él. Al
+   * reservar, al empezar una cita o al pasar de mover a cancelar, ya se ha dejado atrás.
+   */
+  function olvidarLoDeAntes(sesion: Sesion, antes: ReturnType<typeof temaDe>): void {
+    const { aviso, vez } = sesion;
+    if (!aviso.curso || aviso.curso.pedido || aviso.curso.vez === vez) return;
+    const ahora = temaDe(sesion);
+    const cambiaDeAccion = antes.que && ahora.que && antes.que !== ahora.que;
+    if (antes.borrador !== ahora.borrador || antes.hay !== ahora.hay || cambiaDeAccion) {
+      aviso.curso = undefined;
+    }
+  }
+
+  function atenderTurno({
+    sesion: clave,
+    mensaje,
+    vez,
+    ...dado
+  }: z.infer<typeof esquemaTurno>): string {
     const sesion = sesionDe(clave);
-    const entendido = corregirAveria(sesion, mensaje, dado.entendido);
+    const tema = temaDe(sesion);
+    const boton = entenderBoton(mensaje, sesion.dicho, ficha);
+    let entendido = boton ?? corregirAveria(sesion, mensaje, dado.entendido);
+    if (esDeLaBienvenida(mensaje)) cambiarDeTema(sesion, mensaje);
     const leidos = leerCodigos(mensaje, esperaCodigo(sesion));
+    const loEscrito = leidos.limpio;
     const aMedias = Boolean(sesion.aviso.curso?.pedido);
     const alDia = vez === sesion.vez && !aMedias;
     // Reservar pide además que lo último que se le ha enseñado sea ese resumen, y no el de mover o
@@ -388,16 +491,25 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       sesion.citaAjena = sesion.vez;
     }
     const { aviso } = sesion;
-    avisos.guardarFrase(aviso, 'cliente', leidos.limpio);
-    const paraElAviso = turnoDelAviso(sesion, mensaje, leidos, entendido, vez === sesion.vez);
-    const respuesta = avisos.ofrecer(
-      paraElAviso,
-      avisos.atender(paraElAviso) ??
-        gestionar(sesion, leidos, entendido, alDia) ??
-        contestar(sesion, leidos.limpio, entendido, alDia && enPantalla),
-      aMedias,
-    );
+    avisos.guardarFrase(aviso, 'cliente', loEscrito);
+    const paraLaCita = boton ? undefined : apartarLlamada(sesion, loEscrito, entendido);
+    if (paraLaCita) {
+      leidos.limpio = paraLaCita.mensaje;
+      entendido = paraLaCita.entendido;
+    }
+    const paraElAviso = {
+      ...turnoDelAviso(sesion, mensaje, leidos, entendido, vez === sesion.vez),
+      boton: Boolean(boton),
+      llamada: paraLaCita?.pide ? loEscrito : undefined,
+    };
+    const contestacion =
+      (paraLaCita ? undefined : avisos.atender(paraElAviso)) ??
+      gestionar(sesion, leidos, entendido, alDia) ??
+      contestar(sesion, leidos.limpio, entendido, alDia && enPantalla);
+    olvidarLoDeAntes(sesion, tema);
+    const respuesta = avisos.ofrecer(paraElAviso, contestacion, aMedias);
     avisos.guardarFrase(aviso, 'bot', respuesta);
+    sesion.dicho = respuesta;
     const { gestion } = sesion;
     if (gestion?.espera === 'si') {
       // Un «sí» contesta a lo que se tiene delante. Si esta respuesta no lo ha repetido, ya no hay
@@ -406,7 +518,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       gestion.enDuda = loPendiente(gestion) === pendiente;
     }
     sesion.vez++;
-    sesion.historial = [...sesion.historial, { mensaje: leidos.limpio, entendido }].slice(
+    sesion.historial = [...sesion.historial, { mensaje: loEscrito, entendido }].slice(
       -MENSAJES_RECORDADOS,
     );
     return respuesta;
@@ -430,6 +542,123 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     return `${cita.fecha} ${cita.hora}` <= `${fecha} ${hora}`;
   };
 
+  /**
+   * Los datos para la cita que trae un mensaje: días, horas, teléfono y nombre. Es la única lectura:
+   * quien decide si un mensaje va para la cita o para un aviso mira lo mismo que quien los apunta.
+   */
+  function leerMensaje(sesion: Sesion, mensaje: string, entendido: Entendido) {
+    const { borrador, hecha } = sesion;
+    const texto = normalizar(mensaje);
+    const loEspera = Boolean(borrador) && sesion.espera === 'datos';
+    /** Se le ha hablado de un servicio y ofrecido cita: lo que conteste es para pedirla. */
+    const trasOferta = !borrador && !hecha && Boolean(sesion.servicioHablado);
+    const unNumero = trasOferta && /^\D{0,12}\d{1,2}\W*$/.test(texto);
+    const marcado = marcarNombres(mensaje, entendido.nombre, { propias, loEspera });
+    const leido = leer(marcado, {
+      hoy: hoy(),
+      espera: borrador ? sesion.espera : unNumero ? 'dia' : undefined,
+      periodo: borrador?.periodo,
+      ofrecidas: borrador && !borrador.fecha ? borrador.ofrecidas : [],
+      elegidas: [borrador?.fecha ?? '', borrador?.hora ?? ''],
+      anterior: hecha?.cita.fecha,
+      horasVistas: borrador?.horasVistas,
+      hablada: borrador?.hablada,
+      telefono: borrador?.telefono,
+    });
+    const actual = borrador ? borrador.nombre : hecha?.cita.nombre;
+    const nombre = leerNombre(mensaje, {
+      propias,
+      loEspera,
+      propuesto: entendido.nombre,
+      actual,
+      pregunta: PREGUNTA.test(texto),
+      cambia: CAMBIA.test(texto),
+      telefono: Boolean(leido.telefono),
+      conServicio: Boolean(borrador?.servicio),
+      aMedias: Boolean(borrador),
+      resto: leido.resto,
+    });
+    const { rechaza, rechazaDias, descarta, elige, cualquierDia, fechaRara } = leido;
+    const { telefono, telefonoDudoso, telefonoMal, telefonoNo } = leido;
+    return {
+      leido,
+      nombre,
+      actual,
+      trasOferta,
+      loEspera,
+      /** Dice algo de cuándo, además de los días y las horas: «ninguno», «a primera hora». */
+      hablaDeCuando: Boolean(
+        rechaza.length ||
+          rechazaDias.length ||
+          descarta.length ||
+          elige ||
+          cualquierDia ||
+          fechaRara ||
+          (borrador && /\bningun[oa]\b|\bes(?:e|os) dias?\b|\besas? horas?\b/.test(texto)),
+      ),
+      diceQuienEs: Boolean(
+        telefono || telefonoDudoso || telefonoMal || telefonoNo || nombre.nombre || nombre.posible,
+      ),
+    };
+  }
+
+  /**
+   * «Sara Mora, llamadme al 600 000 041», con una cita entre manos: los datos son para la cita y no
+   * se guarda ningún aviso. Que le llamen se le ofrece aparte. Nada, si no trae nada de la cita o si
+   * pide hablar con alguien: eso sí es para el aviso.
+   */
+  function apartarLlamada(sesion: Sesion, mensaje: string, entendido: Entendido) {
+    const { borrador, gestion, aviso, espera, vez } = sesion;
+    if (aviso.curso?.pedido || gestion || seQueja(normalizar(mensaje))) return undefined;
+    const conHora = Boolean(borrador) && (espera === 'datos' || espera === 'si');
+    const { mensaje: resto, pide } = separarLlamada(mensaje, conHora);
+    const texto = normalizar(resto);
+    const datos = leerMensaje(sesion, resto, entendido);
+    const { leido, nombre, trasOferta } = datos;
+    if (pideAviso(resto) || (pide && nombraAlEquipo(mensaje))) {
+      // Se le deja el aviso, y lo que ha dicho para la cita no se le vuelve a preguntar.
+      if (borrador && espera === 'datos') {
+        borrador.nombre ??= nombre.nombre;
+        borrador.telefono ??= leido.telefono;
+      }
+      return undefined;
+    }
+    if (!texto || texto === normalizar(mensaje)) return undefined;
+    const pideCita = [RESERVA, QUIERE_HUECO, QUIERE_UNA].some((patron) => patron.test(texto));
+    // Si se le acaba de ofrecer un aviso, el teléfono puede ser para eso.
+    const ofrecido = aviso.curso && vez - aviso.curso.vez === 1;
+    if (!borrador && !pideCita && !(trasOferta && !ofrecido)) return undefined;
+    const { fechas, horas, periodo, rango } = leido;
+    const deLaCita =
+      pideCita ||
+      datos.diceQuienEs ||
+      datos.hablaDeCuando ||
+      Boolean(fechas.length || horas.length || periodo || rango || nombrados(texto).length);
+    if (pide && !deLaCita) return undefined;
+    // El modelo ha oído la llamada, que ya está apartada.
+    const peticiones = entendido.peticiones.filter(
+      ({ clave }) => !/^(?:persona|contacto|queja|dejarlo|sin_dato|cita_existente)$/.test(clave),
+    );
+    return { mensaje: resto, pide, entendido: { ...entendido, peticiones } };
+  }
+
+  /** Si el mensaje contesta a lo que se le preguntaba de la cita, crea el modelo lo que crea. */
+  function daDatosDeLaCita(sesion: Sesion, mensaje: string, entendido: Entendido): boolean {
+    const { borrador, gestion, aviso, vez } = sesion;
+    const datos = leerMensaje(sesion, mensaje, entendido);
+    const { nombre, trasOferta, loEspera } = datos;
+    // Si además se le acaba de ofrecer un aviso, un teléfono puede ser para eso.
+    const ofrecido = aviso.curso && vez - aviso.curso.vez === 1;
+    if (!borrador && !gestion?.suya && !(trasOferta && !ofrecido)) return false;
+    if (seQueja(normalizar(mensaje))) return false;
+    if (datos.hablaDeCuando) return true;
+    if (!datos.diceQuienEs) return false;
+    if (nombraAlEquipo(mensaje)) return false;
+    // «pau font 600000012», antes de que se le pida: con tan pocas palabras no cuenta otra cosa.
+    const palabras = palabrasDe(mensaje).filter((una) => !/\d/.test(una));
+    return loEspera || palabras.length <= 4 || !cuentaAlgo(mensaje, nombre.nombre);
+  }
+
   /** Lo que el aviso al dueño necesita saber de este mensaje y de lo que hay a medias. */
   function turnoDelAviso(
     sesion: Sesion,
@@ -437,7 +666,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     { codigos, mal, limpio }: CodigosLeidos,
     entendido: Entendido,
     alDia: boolean,
-  ): TurnoAviso {
+  ): Omit<TurnoAviso, 'boton' | 'llamada'> {
     const { borrador, gestion, hecha } = sesion;
     const texto = normalizar(limpio);
     const traeCodigo = codigos.length > 0 || mal;
@@ -449,8 +678,12 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     const pideOtraCosa =
       traeCodigo ||
       deLaFicha ||
+      (Boolean(borrador ?? gestion) && OTRO_MOMENTO.test(texto)) ||
       (queHacer(texto) !== undefined && !cuentaUnaAveria(texto)) ||
-      [RESERVA, QUIERE_HUECO, QUIERE_UNA].some((patron) => patron.test(texto));
+      [RESERVA, QUIERE_HUECO, QUIERE_UNA, CITA_PARA].some((patron) => patron.test(texto));
+    // «No, déjalo» habla de la cita: ni se queja ni pide que le atienda nadie, aunque el modelo lo
+    // crea.
+    const loDeja = Boolean(borrador ?? gestion) && (LO_DEJA.test(texto) || COMO_ESTABA.test(texto));
     // Solo si se presenta: «me atendió Miguel» no es quien escribe.
     const sePresenta =
       /\b(?:soy|me llamo|nombre)\b/.test(texto) || sesion.aviso.curso?.espera === 'contacto';
@@ -475,7 +708,11 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       alDia,
       mensaje,
       limpio,
-      claves: new Set(entendido.peticiones.map((una) => una.clave)),
+      claves: new Set(
+        entendido.peticiones
+          .map((una) => una.clave)
+          .filter((clave) => !loDeja || (clave !== 'persona' && clave !== 'queja')),
+      ),
       nombre,
       pideOtraCosa,
       traeCodigo,
@@ -486,8 +723,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
           periodo ||
           rango ||
           nombrados(texto).length ||
-          // Se le ha pedido el nombre y el teléfono de la cita, y los está dando.
-          (borrador && sesion.espera === 'datos' && entendido.nombre),
+          daDatosDeLaCita(sesion, limpio, entendido),
       ),
       libre: !borrador && (!gestion || esperaCodigo(sesion)),
       conocido: {
@@ -827,6 +1063,16 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       pregunta,
     });
     const daHora = Boolean(leido.horas.length || leido.rango || leido.elige);
+    // «Otra hora», ante «¿La muevo?»: se vuelve a preguntar ese dato sin perder el otro.
+    const [, ...cualPide] = OTRO_MOMENTO.exec(normalizar(mensaje)) ?? [];
+    if (gestion.espera === 'si' && cualPide.includes('hora')) {
+      quitarHora(destino);
+      return [''];
+    }
+    if (gestion.espera === 'si' && cualPide.includes('dia')) {
+      gestion.destino = destinoVacio({ codigo: destino.moviendo?.codigo ?? '', cita: actual });
+      return [''];
+    }
     // «A las 12», sin más, es el mismo día; «el viernes», sin más, a la misma hora.
     if (leido.relativa && daHora && !leido.fechas.length && !destino.fecha) {
       // «Una hora más tarde», aunque se le acaben de proponer otros días, es desde la que tiene.
@@ -979,7 +1225,12 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     ) {
       return terminar(sesion, 'De acuerdo. No he cambiado ni cancelado ninguna cita.');
     }
-    if (accion) gestion.que = pide;
+    if (accion) {
+      // «Quiero mover mi cita» ya no es lo que quiere quien ahora la cancela.
+      if (gestion.que && gestion.que !== pide)
+        gestion.dichos = pide === 'cancelar' ? [mensaje] : [];
+      gestion.que = pide;
+    }
     const informado = dudas(texto, entendido, sesion.servicioHablado);
     if (informado.length) return [...informado, sigueElCodigo()].join('\n\n');
     if (gestion.que === 'mover' && !gestion.cual)
@@ -1317,37 +1568,10 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     }
 
     const texto = normalizar(mensaje);
-    const loEspera = Boolean(borrador) && sesion.espera === 'datos';
-    /** Se le ha hablado de un servicio y ofrecido cita: lo que conteste es para pedirla. */
-    const trasOferta = !borrador && !hecha && Boolean(sesion.servicioHablado);
-    const unNumero = trasOferta && /^\D{0,12}\d{1,2}\W*$/.test(texto);
-    const marcado = marcarNombres(mensaje, entendido.nombre, { propias, loEspera });
-    const leido = leer(marcado, {
-      hoy: hoy(),
-      espera: borrador ? sesion.espera : unNumero ? 'dia' : undefined,
-      periodo: borrador?.periodo,
-      ofrecidas: borrador && !borrador.fecha ? borrador.ofrecidas : [],
-      elegidas: [borrador?.fecha ?? '', borrador?.hora ?? ''],
-      anterior: hecha?.cita.fecha,
-      horasVistas: borrador?.horasVistas,
-      hablada: borrador?.hablada,
-      telefono: borrador?.telefono,
-    });
+    const datos = leerMensaje(sesion, mensaje, entendido);
+    const { leido, nombre, actual, trasOferta } = datos;
     const claves = new Set(entendido.peticiones.map((una) => una.clave));
     const pregunta = PREGUNTA.test(texto);
-    const actual = borrador ? borrador.nombre : hecha?.cita.nombre;
-    const nombre = leerNombre(mensaje, {
-      propias,
-      loEspera,
-      propuesto: entendido.nombre,
-      actual,
-      pregunta,
-      cambia: CAMBIA.test(texto),
-      telefono: Boolean(leido.telefono),
-      conServicio: Boolean(borrador?.servicio),
-      aMedias: Boolean(borrador),
-      resto: leido.resto,
-    });
     /** Donde se buscan los servicios: «Paz Cadena» no pide un cambio de cadena. */
     const sinSuNombre = normalizar(sinNombres(mensaje, [nombre.nombre, nombre.visto, actual]));
     const elModelo = entendido.servicio;
@@ -1421,7 +1645,14 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     // Un «no» al resumen puede ser solo que algo está mal: se pregunta antes de tirarlo todo.
     const soloNo = sesion.espera === 'si' && /^(?:pues )?no[.!]*$/.test(texto);
     // El modelo lo marca también en «no quiero X, quiero Y» y en alguna pregunta.
-    const traeOtraCosa = daDatos || cambiaAlgo || pideCita || pregunta;
+    const traeOtraCosa =
+      daDatos ||
+      datos.hablaDeCuando ||
+      datos.diceQuienEs ||
+      cambiaAlgo ||
+      pideCita ||
+      pregunta ||
+      OTRO_MOMENTO.test(texto);
     if (borrador && claves.has('dejarlo') && !traeOtraCosa && !soloNo) return dejar(sesion);
 
     const partes: string[] = [];
@@ -1492,7 +1723,11 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
         !tocaCita &&
         (pideOtro ||
           (OTRA_MAS.test(texto) && (claves.has('reservar') || pideCita)) ||
-          (pideCita && (daDatos || Boolean(entendido.servicio))));
+          (pideCita && (daDatos || Boolean(entendido.servicio))) ||
+          // Insiste después de que se le explicara cómo pedir otra, o la que tenía ya ha pasado.
+          (pideCita &&
+            !pideLaSuya &&
+            (sesion.dicho.includes(ofrecerOtra()) || yaPaso(hecha.cita))));
       const noLeVale = NO_LE_VALE.test(texto) && !servicioPreguntado && !nombraOtro;
       if (!sesion.porReservar.length && quiereOtroServicio(sinSuNombre, hecha))
         return soloDiaYHora();
@@ -1536,7 +1771,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
           const porLaSuya = pideLaSuya || /\b(?:mis?|me|tengo|ya esta)\b/.test(texto);
           return sobreOtra && !porLaSuya && /cita|reserva|hora|quien/.test(texto)
             ? `${yaReservada(sesion, hecha)}\n\n${soloLaDeAqui()}`
-            : `${yaReservada(sesion, hecha)}${loQueFalta(sesion)}`;
+            : `${yaReservada(sesion, hecha)}${loQueFalta(sesion) || `\n\n${ofrecerOtra()}`}`;
         }
       }
     }
@@ -1641,6 +1876,12 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       if (!yaDicho && algoHay && (partes.length || sesion.espera !== 'si')) partes.push(algoMas());
       if (!yaDicho && !algoHay && !pideCita && !soloRepite && !DE_LA_RESERVA.test(sinSignos(texto)))
         partes.push(sinDato);
+    }
+    // «rosa pi», en minúsculas y sin que el modelo lo vea: se pregunta, y se dice cómo confirmarlo.
+    if (nombre.posible && !cita.nombre) {
+      partes.push(
+        `No sé si «${nombre.posible}» es el nombre para la cita. Si lo es, ${segun('contesta', 'conteste')} «a nombre de ${nombre.posible}».`,
+      );
     }
     const atascado = borrador && !cambios.length && !partes.length && !listar && !soloRepite;
     if (atascado) {
@@ -2171,6 +2412,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       (pregunta ||
         (clave === 'contacto' && /\b(?:dame|pasame|quiero|necesito|puedo)\b/.test(texto))) &&
       DEL_TEXTO.some(([suya, patron]) => suya === clave && patron.test(texto));
+    const deLaFicha = ['horario', 'servicios'].some(loPregunta);
     const deOtro = [...claves].some((clave) => clave.startsWith('servicio'));
     const elegidos = temas.filter((tema) => {
       const preguntado = nombradoEn(texto) ?? cita.servicio ?? hablado;
@@ -2180,8 +2422,12 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
       }
       if (quiere && loPregunta(tema.clave)) return true;
       if (tema.clave === 'privado' && loPregunta('contacto')) return false;
+      // «¿Qué precios tenéis?» está en la ficha aunque el modelo diga que no lo sabe.
+      const noLoSabe = claves.has('sin_dato') && claves.size === 1;
+      if (noLoSabe && /^(?:horario|servicios)$/.test(tema.clave) && loPregunta(tema.clave))
+        return true;
       if (!claves.has(tema.clave)) return false;
-      if (!quiere) return true;
+      if (!quiere) return !(tema.clave === 'sin_dato' && noLoSabe && deLaFicha);
       // Pidiendo cita, el modelo marca además el servicio o el horario aunque no los pregunte.
       if (tema.clave.startsWith('servicio')) {
         if (tema.clave === 'servicios' && !cita.servicio) return false;
@@ -2621,6 +2867,8 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     sesion.anteriores.length
       ? `${segun('Tus', 'Sus')} citas ya están reservadas:\n\n${lasSuyas(sesion, hecha)}`
       : `${segun('Tu', 'Su')} cita ya está reservada:\n\n${datosDe(hecha)}`;
+  const ofrecerOtra = () =>
+    `Si ${segun('quieres otra además, dime', 'quiere otra además, dígame')} «quiero otra cita».`;
   /** Si el día y la hora que dice son los de su cita. Nada, si no dice ninguno. */
   function nombraLaSuya({ cita }: Hecha, leido: Lectura): boolean | undefined {
     const { fechas, horas, rango, periodo, relativa, fechaRara } = leido;
@@ -2689,7 +2937,7 @@ export function crearConversaciones({ ficha, agenda, ahora = Date.now }: Opcione
     ],
   });
 
-  return { contexto, turno };
+  return { contexto, turno, contestado, recuerda, abandonar, retomarMensaje };
 }
 
 /** Claves entre las que elige el modelo, con cuándo toca cada una. */

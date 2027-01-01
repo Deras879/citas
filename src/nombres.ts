@@ -46,6 +46,8 @@ const SIGUE_HORA =
   /^,?\s+(?:a las?\b|a la\b|por la\b|de la\b|sobre\b|\d{1,2}(?:[:.]\d\d)?(?![\d]| ?\d))/i;
 /** Ahí acaba un nombre: el final, un signo o el teléfono. */
 const ACABA = /^\s*(?:$|[^\s\p{L}\p{M}\d]|\+?\d)/u;
+/** «Soy rosa pi y mi teléfono es…»: el nombre acaba donde empieza el teléfono. */
+const SIGUE_TELEFONO = /^y (?:(?:mi|el) )?(?:telefono|tel|tlf|telf|movil|numero)\b/;
 
 type Opciones = {
   /** Palabras del negocio, que no son de nadie: «Corte», «Tinte». */
@@ -223,6 +225,8 @@ function sinDescripcion(
   mensaje: string,
   delModelo: string[],
   actual: string | undefined,
+  /** Se le acaba de pedir: si el modelo no ve ningún nombre, «soy rosa pi» lo es igualmente. */
+  loEspera: boolean,
 ): { limpio: string; quitadas: string[] } {
   const palabras = enPalabras(mensaje);
   const gritado = mensaje.toUpperCase() === mensaje;
@@ -244,7 +248,9 @@ function sinDescripcion(
     if (!primera) return;
     const deUnSitio = /^del?$/.test(primera.simple);
     const enMinuscula = gritado || !esMayuscula(primera);
-    const dudosa = !delModelo.includes(primera.simple) || (frase.length === 1 && Boolean(actual));
+    const sinVer = delModelo.length > 0 || !loEspera;
+    const dudosa =
+      (sinVer && !delModelo.includes(primera.simple)) || (frase.length === 1 && Boolean(actual));
     if (!enMinuscula || !(DESCRIBE.test(primera.simple) || dudosa)) return;
     for (const una of frase) {
       // «Soy cliente vuestro Ana Ruiz»: lo que va con mayúscula sí es el nombre.
@@ -261,6 +267,8 @@ export type Nombrado = {
   nombre?: string;
   /** Lo que hay en el mensaje que es un nombre, valga o no para la cita. */
   visto?: string;
+  /** Lo que podría ser el nombre que se le ha pedido, sin nada que lo confirme: «rosa pi». */
+  posible?: string;
   /** Es para otra persona y no dice cómo se llama: el nombre que había ya no vale. */
   olvidar?: boolean;
 };
@@ -287,7 +295,7 @@ export function leerNombre(
   const { propias, loEspera, propuesto, actual, pregunta, cambia, telefono, resto } = datos;
   // Palabra a palabra, como en el mensaje: «O’Lea» y «Sáez-Gil» son una.
   const suelta = enPalabras(propuesto).map((una) => una.simple);
-  const { limpio: mensaje, quitadas } = sinDescripcion(original, suelta, actual);
+  const { limpio: mensaje, quitadas } = sinDescripcion(original, suelta, actual, loEspera);
   const texto = normalizar(mensaje);
   const palabras = enPalabras(mensaje);
   const desde = (i: number, presentado = false) => {
@@ -321,7 +329,8 @@ export function leerNombre(
     const cuantas = nombre.split(' ').length;
     const ultima = palabras[i + cuantas - 1];
     if (sePresenta && NO_ES_NOMBRE.has(palabras[i + cuantas]?.simple ?? '')) return nombre;
-    return ultima && ACABA.test(mensaje.slice(ultima.fin)) ? nombre : undefined;
+    const detras = mensaje.slice(ultima?.fin ?? 0);
+    return ACABA.test(detras) || SIGUE_TELEFONO.test(normalizar(detras)) ? nombre : undefined;
   };
 
   const sitioDelModelo =
@@ -505,7 +514,7 @@ export function leerNombre(
   if (!suelto) return {};
   const comoNombre = /^\p{Lu}\S*(?: \p{L}+)* \p{Lu}/u.test(suelto) && mensaje.includes(suelto);
   const unDia = palabras.length === 1 && (DIAS as readonly string[]).includes(normalizar(suelto));
-  return comoNombre || unDia || telefono ? { nombre: suelto } : {};
+  return comoNombre || unDia || telefono ? { nombre: suelto } : { posible: suelto };
 }
 
 /** El mensaje sin esos nombres: «Paz Cadena» no pide un cambio de cadena. */

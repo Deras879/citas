@@ -43,7 +43,8 @@ label {
   font-weight: 600;
 }
 
-input {
+input,
+textarea {
   flex: 1;
   min-width: 0;
   min-height: 48px;
@@ -56,7 +57,8 @@ input {
   transition: border-color 0.15s;
 }
 
-input:focus {
+input:focus,
+textarea:focus {
   border-color: var(--cuadro);
 }
 
@@ -73,11 +75,17 @@ button {
   touch-action: manipulation;
   transition:
     background-color 0.15s,
+    opacity 0.2s,
     transform 0.16s var(--asentar);
 }
 
 button:active {
   transform: scale(0.97);
+}
+
+/* Acaba de moverse: todavía no se puede pulsar (`toques.js`). */
+.asentando button:enabled {
+  opacity: 0.6;
 }
 
 button[aria-busy="true"] {
@@ -119,6 +127,15 @@ button[aria-busy="true"] {
   button:not([aria-busy="true"]):hover {
     background: var(--cuadro-oscuro);
   }
+}
+
+.solo-lector {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 [hidden] {

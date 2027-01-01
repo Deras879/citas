@@ -92,6 +92,10 @@ async function entrar(pagina: Page) {
 const verEn = (pagina: Page, donde: string, texto: string | RegExp) =>
   pagina.locator(donde).filter({ hasText: texto }).first().waitFor({ timeout: 5000 });
 
+/** Los avisos acaban de cambiar de sitio: sus botones no se pueden pulsar hasta que se asientan. */
+const quePuedaPulsar = (pagina: Page) =>
+  pagina.locator('.asentando').first().waitFor({ state: 'detached' });
+
 const pedir = (url: string, ruta: string, datos?: object, galleta = '') =>
   fetch(`${url}/api/dueno/${ruta}`, {
     ...(datos && { method: 'POST', body: JSON.stringify(datos) }),
@@ -114,11 +118,11 @@ test('lo que se hace por el chat aparece en la página del dueño sin recargar',
     await verEn(dueno.pagina, '#cuando', 'No hay más citas');
     await dueno.pagina.evaluate(() => Object.assign(globalThis, { sinRecargar: true }));
 
-    let respuestas = 1;
+    let respuestas = 0;
     const decir = async (mensaje: string) => {
       await cliente.pagina.fill('#texto', mensaje);
       await cliente.pagina.press('#texto', 'Enter');
-      const burbuja = cliente.pagina.locator('.bot:not(.espera)').nth(respuestas++);
+      const burbuja = cliente.pagina.locator('.bot div.texto').nth(respuestas++);
       await burbuja.waitFor({ timeout: 20_000 });
       return (await burbuja.textContent()) ?? '';
     };
@@ -426,6 +430,7 @@ test('un aviso atendido vuelve a estar pendiente si el cliente escribe otra vez'
       deja('Otra cosa más');
       await ruta.continue();
     });
+    await quePuedaPulsar(pagina);
     await pagina.click('.aviso .atender');
     await verEn(pagina, '.aviso .fallo', 'acaba de añadir algo');
     await verEn(pagina, '.aviso', 'Otra cosa más');
@@ -514,5 +519,82 @@ test('si se pierde la conexión lo dice, conserva lo que había y vuelve a pedir
   } finally {
     await cerrarPagina();
     await segundo.cerrar();
+  }
+});
+
+test('con un aviso recién llegado se abre su conversación, pero todavía no se atiende ni se llama', async () => {
+  const { url, agenda, cerrar } = await montar();
+  try {
+    const { pagina, cerrar: cerrarPagina } = await abrirPagina('about:blank', {
+      reducedMotion: 'reduce',
+    });
+    // Con el reloj parado, los avisos no terminan de asentarse hasta que se diga.
+    await pagina.clock.install({ time: A_LAS_OCHO });
+    await pagina.goto(`${url}/dueno`);
+    await entrar(pagina);
+    await verEn(pagina, '#llamada', 'Ningún aviso sin atender');
+    await pagina.clock.pauseAt((await pagina.evaluate(() => Date.now())) + 1000);
+    const frases = [{ quien: 'cliente' as const, texto: '¿Alquiláis bicis?' }];
+    agenda.dejarAviso({ contacto: '600000009', motivo: 'Una duda', frases });
+    await verEn(pagina, '.aviso', 'Una duda');
+    assert.equal(await pagina.locator('#avisos.asentando').count(), 1);
+
+    await pagina.click('.aviso .charla summary');
+    await verEn(pagina, '.frases .cliente', '¿Alquiláis bicis?');
+    await pagina.click('.aviso .charla summary');
+    await pagina.locator('.frases .cliente').waitFor({ state: 'hidden' });
+
+    // Lo que no se deshace con otro toque espera, y se ve que espera.
+    for (const cual of ['.aviso .atender', '.aviso .telefono']) {
+      const opacidad = await pagina
+        .locator(cual)
+        .evaluate((elemento) => getComputedStyle(elemento).opacity);
+      assert.equal(opacidad, '0.6', cual);
+    }
+    await pagina.click('.aviso .atender');
+    assert.equal(agenda.panel().pendientes.length, 1);
+    await pagina.clock.runFor(800);
+    await pagina.click('.aviso .atender');
+    await verEn(pagina, '#hecho', 'está atendido');
+    assert.equal(agenda.panel().pendientes.length, 0);
+    await cerrarPagina();
+  } finally {
+    await cerrar();
+  }
+});
+
+test('un doble toque en «Marcar como atendido» no atiende también el aviso siguiente', async () => {
+  for (const viewport of [
+    { width: 375, height: 740 },
+    { width: 1280, height: 800 },
+  ]) {
+    const { url, agenda, cerrar } = await montar();
+    try {
+      for (const nombre of ['Ana Ruiz', 'Leo Mora', 'Eva Sanz', 'Pau Font']) {
+        agenda.dejarAviso({ nombre, contacto: '600000001', motivo: 'Una duda' });
+      }
+      const { pagina, cerrar: cerrarPagina } = await abrirPagina(`${url}/dueno`, { viewport });
+      await entrar(pagina);
+      // Con el mensaje de «está atendido» ya puesto, cada aviso ocupa justo el sitio del anterior.
+      for (const quedan of [3, 2]) {
+        const boton = pagina.locator('.aviso .atender').first();
+        await pagina.waitForTimeout(1200);
+        await boton.scrollIntoViewIfNeeded();
+        const caja = await boton.boundingBox();
+        assert.ok(caja);
+        const [x, y] = [caja.x + caja.width / 2, caja.y + caja.height / 2];
+        await pagina.mouse.click(x, y);
+        await verEn(pagina, '#titulo-avisos', new RegExp(`: ${quedan}$`));
+        for (let vez = 0; vez < 4; vez++) {
+          await pagina.waitForTimeout(120);
+          await pagina.mouse.click(x, y);
+        }
+        await pagina.waitForTimeout(300);
+        assert.equal(agenda.panel().pendientes.length, quedan);
+      }
+      await cerrarPagina();
+    } finally {
+      await cerrar();
+    }
   }
 });

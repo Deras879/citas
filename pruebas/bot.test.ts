@@ -282,6 +282,10 @@ test('si n8n no está o no contesta, quien escribe recibe el mismo aviso', async
     conversaciones: {
       contexto: () => ({ vez: 0, situacion: '', historial: [], paraElModelo: '' }),
       turno: () => '',
+      contestado: () => undefined,
+      recuerda: () => false,
+      abandonar: () => {},
+      retomarMensaje: () => {},
     },
     webhook: `${falso.url}/mudo`,
     esperaMs: 300,

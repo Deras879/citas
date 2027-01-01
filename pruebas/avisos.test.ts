@@ -280,6 +280,97 @@ test('el modelo solo no puede dejar un aviso, aunque diga que se lo han pedido',
   }
 });
 
+/** Todo lo que el modelo puede creer que oye al dar unos datos, sin ver ningún nombre. */
+const CREE = ['persona', 'queja', 'dejarlo', 'despedida', 'sin_dato', 'privado', 'ajeno'].concat([
+  'cita_existente',
+  'quienes_somos',
+  'contacto',
+  'saludo',
+  'confirmar',
+]);
+
+test('los datos que pide la cita son para la cita, crea el modelo lo que crea', () => {
+  const pedidos: [mensaje: string, falta: RegExp][] = [
+    ['rosa pi 600000014', /¿La reservo\?/],
+    ['pepe 600000020', /¿La reservo\?/],
+    ['Rosa Pi, 600 000 014', /¿La reservo\?/],
+    ['ROSA PI 600000014', /¿La reservo\?/],
+    ['soy rosa pi y mi telefono es 600000014', /¿La reservo\?/],
+    ['soy rosa pi', /¿Qué teléfono me dejas/],
+    ['600000014', /¿A qué nombre la pongo\?/],
+    ['60000001', /no parece completo/],
+    ['rosa pi', /«a nombre de Rosa Pi».*¿A qué nombre/s],
+    ['a nombre de rosa pi', /¿Qué teléfono me dejas/],
+    ['Rosa Pi', /¿Qué teléfono me dejas/],
+    ['ROSA', /«a nombre de ROSA»/],
+  ];
+  for (const [mensaje, sigue] of pedidos) {
+    for (const clave of CREE) {
+      const { di, agenda } = empezar();
+      di('cita para un pinchazo');
+      di('mañana por la tarde');
+      di('a las 6 y media');
+      const respuesta = di(mensaje, { claves: [clave] });
+      assert.match(respuesta, sigue, `${clave}: ${mensaje}`);
+      assert.doesNotMatch(respuesta, /¿Qué necesitas|Siento/, `${clave}: ${mensaje}`);
+      assert.deepEqual(agenda.avisos(), []);
+    }
+  }
+});
+
+test('los datos dados antes de que se pidan también son para la cita', () => {
+  const casos: [antes: string[], mensaje: string, sigue: RegExp][] = [
+    [['quiero una cita'], 'Pau Font 600000012', /Pau Font.*600000012.*[Qq]ué servicio/s],
+    [['quiero una cita'], 'pau font 600000012', /600000012.*[Qq]ué servicio/s],
+    [
+      ['cita para un pinchazo'],
+      'Pau Font 600000012',
+      /Pau Font.*600000012.*Me falta saber cuándo/s,
+    ],
+    [['cita para un pinchazo', 'mañana'], '600000012', /600000012.*¿A qué hora/s],
+    [['cita para un pinchazo', 'mañana'], 'a primera hora', /09:30: esa hora está libre/],
+    [['cita para un pinchazo'], 'ninguno de esos días', /¿Qué día/],
+    [['cita para un pinchazo'], 'me da igual el día', /está libre|¿A qué hora/],
+  ];
+  for (const [antes, mensaje, sigue] of casos) {
+    for (const clave of ['persona', 'queja', 'dejarlo']) {
+      const { di, agenda } = empezar();
+      for (const uno of antes) di(uno);
+      const respuesta = di(mensaje, { claves: [clave] });
+      assert.match(respuesta, sigue, `${clave}: ${mensaje}`);
+      assert.doesNotMatch(respuesta, /¿Qué necesitas|Siento/, `${clave}: ${mensaje}`);
+      assert.deepEqual(agenda.avisos(), []);
+    }
+  }
+});
+
+test('con una cita a medias se sigue pudiendo pedir una persona y protestar', () => {
+  for (const [mensaje, clave] of [
+    ['que el dueño me dé un toque al 600000014', 'persona'],
+    ['avisa al dueño, 600000014', 'persona'],
+    ['prefiero tratarlo con alguien', 'persona'],
+  ] as const) {
+    const { di } = empezar();
+    di('cita para un pinchazo mañana a las 10');
+    assert.match(di(mensaje, { claves: [clave] }), /aviso|necesitas/i, mensaje);
+  }
+  const { di } = empezar();
+  di('cita para un pinchazo mañana a las 10');
+  assert.match(di('sois un desastre', QUEJA), /^Siento/);
+});
+
+test('una despedida no se guarda como motivo de un aviso', () => {
+  for (const adios of ['grasias', 'gracias', 'vale, gracias', 'adiós', 'muchas gracias']) {
+    for (const clave of ['despedida', 'sin_dato', 'persona']) {
+      const { di, agenda } = empezar();
+      di('quiero hablar con una persona', PERSONA);
+      di('600000014', PERSONA);
+      assert.match(di(adios, { claves: [clave] }), /no he guardado ningún aviso/, adios);
+      assert.deepEqual(agenda.avisos(), []);
+    }
+  }
+});
+
 test('quien se atasca en una pregunta recibe la oferta de una persona', () => {
   const charla = empezar();
   charla.di('quiero cita para un pinchazo', { servicio: 'pinchazo' });
